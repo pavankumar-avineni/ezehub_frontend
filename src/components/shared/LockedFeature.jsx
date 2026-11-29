@@ -3,7 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Lock } from 'lucide-react';
 import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useFeatureStore } from '@/stores/featureStore';
 import { formatFeaturePrice, formatINR, monthlyCostFor } from '@/lib/features';
 
@@ -24,33 +25,45 @@ export function LockedFeatureContent({ code, onBack }) {
   const cost = feature ? feature.monthlyCost ?? monthlyCostFor(price, feature.priceType, beds) : null;
 
   return (
-    <div className="mx-auto max-w-lg text-center py-10 space-y-5">
-      <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-slate-100 to-blue-100 dark:from-slate-800 dark:to-blue-900/40">
-        <Lock className="h-7 w-7 text-blue-600 dark:text-blue-300" />
+    <div className="mx-auto max-w-md text-center py-8 space-y-5">
+      <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-zinc-100 dark:bg-white/[0.05] border border-zinc-200 dark:border-white/[0.1]">
+        <Lock className="h-5 w-5 text-zinc-700 dark:text-zinc-300" />
       </div>
-      <div>
-        <h2 className="text-xl font-bold text-slate-800 dark:text-white">{feature?.name || (code ? code.replace(/_/g, ' ') : 'This feature')}</h2>
-        {feature?.description && <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{feature.description}</p>}
+      <div className="space-y-1.5">
+        <span className="inline-flex items-center rounded-md bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300 ring-1 ring-inset ring-amber-500/25">
+          Add-on Not Enabled
+        </span>
+        <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-50 pt-1">
+          {feature?.name || (code ? code.replace(/_/g, ' ') : 'Feature Locked')}
+        </h2>
+        {feature?.description && (
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">{feature.description}</p>
+        )}
       </div>
-      <p className="text-sm font-semibold text-amber-600 dark:text-amber-400">Not included in your account</p>
 
       {isLoading ? (
-        <p className="text-sm text-slate-400">Loading price...</p>
+        <Skeleton className="h-20 w-full rounded-lg" />
       ) : feature ? (
-        <div className="glass-card p-4 text-left space-y-2">
-          <div className="flex justify-between text-sm">
-            <span className="text-slate-500">Price</span>
-            <span className="font-semibold text-slate-800 dark:text-white">{formatFeaturePrice(price, feature.priceType)}</span>
+        <div className="rounded-lg border border-zinc-200 dark:border-white/[0.08] bg-zinc-50/70 dark:bg-white/[0.03] p-4 text-left space-y-2.5">
+          <div className="flex justify-between text-xs">
+            <span className="text-zinc-500 dark:text-zinc-400">Rate</span>
+            <span className="font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums">{formatFeaturePrice(price, feature.priceType)}</span>
           </div>
-          <div className="flex justify-between text-sm">
-            <span className="text-slate-500">Estimated monthly cost{feature.priceType === 'PER_BED' ? ` (${beds} beds)` : ''}</span>
-            <span className="font-semibold text-slate-800 dark:text-white">{formatINR(cost)}</span>
+          <div className="flex justify-between text-xs border-t border-zinc-200/70 dark:border-white/[0.06] pt-2">
+            <span className="text-zinc-500 dark:text-zinc-400">Est. monthly cost{feature.priceType === 'PER_BED' ? ` (${beds} beds)` : ''}</span>
+            <span className="font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums">{formatINR(cost)}</span>
           </div>
         </div>
       ) : null}
 
-      <p className="text-sm text-slate-600 dark:text-slate-300">Contact support to add this feature.</p>
-      {onBack && <Button variant="outline" onClick={onBack}><ArrowLeft className="h-4 w-4" /> Go back</Button>}
+      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+        Contact your EzeHub account manager to enable this add-on for your organization.
+      </p>
+      {onBack && (
+        <Button variant="outline" size="sm" onClick={onBack}>
+          <ArrowLeft className="h-3.5 w-3.5" /> Go back
+        </Button>
+      )}
     </div>
   );
 }
@@ -73,6 +86,9 @@ export function LockedFeatureModal() {
   return (
     <Dialog open={!!code} onOpenChange={(o) => !o && clear()}>
       <DialogContent>
+        <DialogHeader className="sr-only">
+          <DialogTitle>Feature Locked</DialogTitle>
+        </DialogHeader>
         {code && <LockedFeatureContent code={code} onBack={() => { clear(); navigate('/'); }} />}
       </DialogContent>
     </Dialog>

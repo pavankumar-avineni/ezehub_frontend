@@ -136,7 +136,7 @@ export function InvoiceDetail({ invoice }) {
   if (!invoice.lineItems?.length) {
     return (
       <div className="text-sm space-y-1">
-        <p className="text-slate-500">Legacy invoice{invoice.legacyPlan ? ` — ${invoice.legacyPlan} plan` : ''}. Line items are not available.</p>
+        <p className="text-slate-500">Legacy invoice{invoice.legacyPlan ? ` — ${invoice.legacyPlan} tier` : ''}. Line items are not available.</p>
         <p className="font-semibold text-slate-800 dark:text-white">Total: {formatINR(invoice.total)}</p>
       </div>
     );

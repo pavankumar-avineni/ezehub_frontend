@@ -12,12 +12,12 @@ function Node({ node, depth, onOpen }) {
   const kids = node.directReports || [];
   return (
     <li>
-      <div className="flex items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-blue-50/60 dark:hover:bg-blue-900/20">
-        <button type="button" className="h-5 w-5 text-slate-500" onClick={() => setOpen((v) => !v)} aria-label={open ? 'Collapse' : 'Expand'} disabled={kids.length === 0}>
+      <div className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-zinc-100/80 dark:hover:bg-white/[0.04]">
+        <button type="button" className="h-5 w-5 text-zinc-400" onClick={() => setOpen((v) => !v)} aria-label={open ? 'Collapse' : 'Expand'} disabled={kids.length === 0}>
           {kids.length === 0 ? null : open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
         </button>
         <button type="button" className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => onOpen(node.id)}>
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-blue-700 text-xs font-bold text-white">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-900 dark:bg-zinc-100 text-xs font-semibold text-white dark:text-zinc-950">
             {(node.name || '?').split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase()}
           </span>
           <span className="min-w-0">

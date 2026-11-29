@@ -122,9 +122,9 @@ function RoleCard({ role, catalog, onRename, onDelete }) {
 
   return (
     <div className="glass-card overflow-hidden">
-      <div className="flex cursor-pointer items-center justify-between gap-3 p-4 hover:bg-blue-50/50 dark:hover:bg-blue-900/10" onClick={() => setOpen((v) => !v)}>
+      <div className="flex cursor-pointer items-center justify-between gap-3 p-4 hover:bg-zinc-50 dark:hover:bg-white/[0.03]" onClick={() => setOpen((v) => !v)}>
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-blue-600"><Shield className="h-5 w-5 text-white" /></div>
+          <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 dark:border-white/[0.1] bg-zinc-50 dark:bg-white/[0.04]"><Shield className="h-4 w-4 text-zinc-700 dark:text-zinc-200" /></div>
           <div>
             <h3 className="flex flex-wrap items-center gap-2 font-semibold text-slate-800 dark:text-white">
               {role.name}
@@ -134,12 +134,12 @@ function RoleCard({ role, catalog, onRename, onDelete }) {
             <p className="text-xs text-slate-500">{role.description || role.code} · {role.employeeCount} employee{role.employeeCount === 1 ? '' : 's'} · {(role.permissions || []).length} permissions</p>
           </div>
         </div>
-        <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
           <Button variant="ghost" size="icon" title={role.isLocked ? 'Locked role' : 'Rename'} disabled={role.isLocked} onClick={() => onRename(role)}><Pencil className="h-4 w-4" /></Button>
           <Button variant="ghost" size="icon" title={role.isSystem ? 'Ready-made roles cannot be deleted' : role.employeeCount > 0 ? 'Reassign its employees first' : 'Delete'} disabled={deleteBlocked} onClick={() => onDelete(role)}>
             <Trash2 className={cn('h-4 w-4', !deleteBlocked && 'text-red-500')} />
           </Button>
-          <span className="ml-1 text-xs font-medium text-blue-600">{open ? 'Hide ▲' : 'Permissions ▼'}</span>
+          <span className="ml-1 whitespace-nowrap shrink-0 text-xs font-medium text-primary">{open ? 'Hide ▲' : 'Permissions ▼'}</span>
         </div>
       </div>
 

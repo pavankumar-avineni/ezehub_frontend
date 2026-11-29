@@ -16,10 +16,92 @@ const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api/v1';
 const api = axios.create({
   baseURL: API_BASE,
   headers: { 'Content-Type': 'application/json' },
+  timeout: 30000,
 });
 
-api.interceptors.request.use((config) => {
-  const token = useAuthStore.getState().accessToken;
+// Single-flight refresh mutex so concurrent 401s never race and revoke each other's refresh token.
+let refreshPromise = null;
+
+function parseJwtExp(token) {
+  try {
+    const [, payload] = token.split('.');
+    if (!payload) return null;
+    const decoded = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')));
+    return typeof decoded.exp === 'number' ? decoded.exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+function readLatestPersistedTokens() {
+  try {
+    const raw = localStorage.getItem('ezehub-tenant-auth');
+    if (!raw) return null;
+    const state = JSON.parse(raw)?.state;
+    return state?.refreshToken ? state : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function refreshAccessToken() {
+  if (refreshPromise) return refreshPromise;
+  const persisted = readLatestPersistedTokens();
+  const storeState = useAuthStore.getState();
+  const refreshToken = persisted?.refreshToken || storeState.refreshToken;
+  if (!refreshToken) return null;
+
+  // If another tab already rotated the accessToken, adopt it immediately
+  if (persisted?.accessToken && persisted.accessToken !== storeState.accessToken) {
+    const exp = parseJwtExp(persisted.accessToken);
+    if (!exp || exp - Date.now() > 60_000) {
+      storeState.setTokens(persisted.accessToken, persisted.refreshToken);
+      return persisted.accessToken;
+    }
+  }
+
+  refreshPromise = axios
+    .post(`${API_BASE}/auth/refresh`, { refreshToken }, { timeout: 60000 })
+    .then(({ data }) => {
+      const nextAccess = data?.data?.accessToken;
+      const nextRefresh = data?.data?.refreshToken;
+      if (!nextAccess) throw new Error('Missing access token');
+      useAuthStore.getState().setTokens(nextAccess, nextRefresh || refreshToken);
+      return nextAccess;
+    })
+    .finally(() => {
+      refreshPromise = null;
+    });
+
+  return refreshPromise;
+}
+
+/** Silently refresh only when the current access token is missing or expires within 5 minutes. */
+export async function ensureFreshSession() {
+  const { accessToken, refreshToken } = useAuthStore.getState();
+  if (!refreshToken) return null;
+  const exp = accessToken ? parseJwtExp(accessToken) : null;
+  if (!exp || exp - Date.now() < 300_000) {
+    return refreshAccessToken();
+  }
+  return accessToken;
+}
+
+api.interceptors.request.use(async (config) => {
+  let token = useAuthStore.getState().accessToken;
+  const isAuthCall = /\/auth\/(login|refresh|platform\/login|tenant\/login)/.test(config?.url || '');
+  if (token && !isAuthCall) {
+    const exp = parseJwtExp(token);
+    // Proactively refresh if token expires within 60 seconds
+    if (exp && exp - Date.now() < 60_000) {
+      try {
+        const refreshed = await refreshAccessToken();
+        if (refreshed) token = refreshed;
+      } catch {
+        // Let response interceptor handle 401 if refresh fails
+      }
+    }
+  }
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
@@ -78,23 +160,33 @@ api.interceptors.response.use(
     }
 
     const isAuthCall = /\/auth\/(login|refresh|platform\/login|tenant\/login)/.test(original?.url || '');
-    if (error.response?.status === 401 && !original._retry && !isAuthCall) {
+    if (error.response?.status === 401 && original && !original._retry && !isAuthCall) {
       original._retry = true;
-      const refreshToken = useAuthStore.getState().refreshToken;
-      if (refreshToken) {
-        try {
-          const { data } = await axios.post(`${API_BASE}/auth/refresh`, { refreshToken });
-          useAuthStore.getState().setTokens(data.data.accessToken, data.data.refreshToken);
-          original.headers.Authorization = `Bearer ${data.data.accessToken}`;
-          return api(original);
-        } catch {
+      try {
+        const nextAccess = await refreshAccessToken();
+        if (!nextAccess) {
+          endSession('Your session has ended. Please sign in again.');
+          return Promise.reject(error);
+        }
+        original.headers = original.headers || {};
+        original.headers.Authorization = `Bearer ${nextAccess}`;
+        return api(original);
+      } catch (refreshErr) {
+        // Never force logout on transient network/timeout/5xx errors (e.g. Render cold start)
+        const status = refreshErr?.response?.status;
+        if (status === 401 || status === 403) {
+          // Check once more if another tab already saved a fresh token
+          const newer = readLatestPersistedTokens();
+          if (newer?.accessToken && newer.refreshToken && newer.refreshToken !== useAuthStore.getState().refreshToken) {
+            useAuthStore.getState().setTokens(newer.accessToken, newer.refreshToken);
+            original.headers = original.headers || {};
+            original.headers.Authorization = `Bearer ${newer.accessToken}`;
+            return api(original);
+          }
           endSession('Your session has ended. Please sign in again.');
         }
-      } else {
-        endSession('Your session has ended. Please sign in again.');
       }
-    } else if (error.response?.status === 401 && original._retry && !isAuthCall) {
-      // Still unauthorised after a refresh: the account was disabled or signed out.
+    } else if (error.response?.status === 401 && original?._retry && !isAuthCall) {
       endSession(error.response?.data?.message || 'Your session has ended. Please sign in again.');
     }
     return Promise.reject(error);

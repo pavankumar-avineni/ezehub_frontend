@@ -10,7 +10,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { toast } from '@/hooks/useToast';
 import { formatDate } from '@/lib/utils';
 import { formatINR } from '@/lib/features';
 import { useCan } from '@/hooks/useFeature';
@@ -28,6 +30,7 @@ export default function PlatformBillingPage() {
   const [rejectReason, setRejectReason] = useState('');
   const [generateOpen, setGenerateOpen] = useState(false);
   const [expanded, setExpanded] = useState(null);
+  const [dismissConfirmOpen, setDismissConfirmOpen] = useState(false);
   const queryClient = useQueryClient();
 
   const { data: analytics } = useQuery({
@@ -55,22 +58,22 @@ export default function PlatformBillingPage() {
 
   const confirmMutation = useMutation({
     mutationFn: (invoiceId) => api.post(`/subscription/admin/invoices/${invoiceId}/confirm`),
-    onSuccess: refresh,
+    onSuccess: () => { refresh(); toast.success('Invoice payment confirmed'); },
   });
 
   const rejectMutation = useMutation({
     mutationFn: ({ invoiceId, reason }) => api.post(`/subscription/admin/invoices/${invoiceId}/reject`, { reason }),
-    onSuccess: () => { refresh(); setRejectDialog(null); setRejectReason(''); },
+    onSuccess: () => { refresh(); setRejectDialog(null); setRejectReason(''); toast.success('Payment rejected'); },
   });
 
   const holdMutation = useMutation({
     mutationFn: (tenantId) => api.post(`/subscription/admin/${tenantId}/hold`),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['tenants-for-billing'] }); refresh(); },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['tenants-for-billing'] }); refresh(); toast.success('Tenant placed on hold'); },
   });
 
   const dismissMutation = useMutation({
     mutationFn: (tenantId) => api.post(`/subscription/admin/${tenantId}/dismiss`),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['tenants-for-billing'] }); refresh(); },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['tenants-for-billing'] }); refresh(); setDismissConfirmOpen(false); toast.success('Tenant dismissed'); },
   });
 
   return (
@@ -108,7 +111,7 @@ export default function PlatformBillingPage() {
                 </>
               )}
               {canDismiss && (
-                <Button variant="destructive" onClick={() => { if (confirm('Permanently dismiss this tenant?')) dismissMutation.mutate(selectedTenantId); }}>Dismiss</Button>
+                <Button variant="destructive" onClick={() => setDismissConfirmOpen(true)}>Dismiss</Button>
               )}
             </>
           )}
@@ -185,6 +188,16 @@ export default function PlatformBillingPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={dismissConfirmOpen}
+        onOpenChange={setDismissConfirmOpen}
+        title="Permanently dismiss tenant?"
+        description="This immediately closes the selected tenant's billing account and revokes write access."
+        confirmText="Dismiss Tenant"
+        loading={dismissMutation.isPending}
+        onConfirm={() => selectedTenantId && dismissMutation.mutate(selectedTenantId)}
+      />
     </div>
   );
 }

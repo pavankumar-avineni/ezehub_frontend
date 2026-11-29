@@ -1,15 +1,23 @@
 import { cn } from '@/lib/utils';
 
-export function Table({ className, ...props }) {
+export function Table({ className, wrapperClassName, ...props }) {
   return (
-    <div className="relative w-full overflow-auto">
-      <table className={cn('w-full caption-bottom text-sm', className)} {...props} />
+    <div className={cn('relative w-full overflow-x-auto', wrapperClassName)}>
+      <table className={cn('w-full caption-bottom text-[13px]', className)} {...props} />
     </div>
   );
 }
 
 export function TableHeader({ className, ...props }) {
-  return <thead className={cn('[&_tr]:border-b [&_tr]:border-blue-100/50 dark:[&_tr]:border-blue-900/30', className)} {...props} />;
+  return (
+    <thead
+      className={cn(
+        'bg-zinc-50/90 dark:bg-white/[0.025] [&_tr]:border-b [&_tr]:border-zinc-200/80 dark:[&_tr]:border-white/[0.08]',
+        className
+      )}
+      {...props}
+    />
+  );
 }
 
 export function TableBody({ className, ...props }) {
@@ -17,15 +25,29 @@ export function TableBody({ className, ...props }) {
 }
 
 export function TableRow({ className, ...props }) {
-  return <tr className={cn('border-b border-blue-100/40 dark:border-blue-900/20 transition-colors hover:bg-blue-50/40 dark:hover:bg-blue-900/20', className)} {...props} />;
+  return (
+    <tr
+      className={cn(
+        'border-b border-zinc-100 dark:border-white/[0.06] transition-colors hover:bg-zinc-50/80 dark:hover:bg-white/[0.03]',
+        className
+      )}
+      {...props}
+    />
+  );
 }
 
 export function TableHead({ className, ...props }) {
   return (
-    <th className={cn('h-12 px-4 text-left align-middle font-semibold text-slate-500 dark:text-slate-400 text-xs uppercase tracking-wider', className)} {...props} />
+    <th
+      className={cn(
+        'h-9 px-4 text-left align-middle font-medium text-zinc-500 dark:text-zinc-400 text-[11px] uppercase tracking-wider whitespace-nowrap',
+        className
+      )}
+      {...props}
+    />
   );
 }
 
 export function TableCell({ className, ...props }) {
-  return <td className={cn('p-4 align-middle text-slate-700 dark:text-slate-300', className)} {...props} />;
+  return <td className={cn('px-4 py-3 align-middle text-zinc-700 dark:text-zinc-200', className)} {...props} />;
 }

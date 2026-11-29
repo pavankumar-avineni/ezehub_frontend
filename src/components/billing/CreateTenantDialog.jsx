@@ -5,7 +5,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ErrorText, Field, SectionTitle } from '@/components/inventory/common';
+import { PasswordInput } from '@/components/shared/PasswordInput';
 import { FeatureChecklist, dependencyProblems } from '@/components/billing/shared';
+import { toast } from '@/hooks/useToast';
 import { fieldErrors } from '@/lib/errors';
 import { useCan } from '@/hooks/useFeature';
 import { PERM } from '@/lib/permissions';
@@ -56,6 +58,7 @@ export default function CreateTenantDialog({ open, onOpenChange }) {
   useEffect(() => {
     if (open && settings) {
       setForm(EMPTY);
+      setAccountManagerId('');
       setCustomRate(false);
       setRate(String(settings.defaultRatePerBed));
       setTrialDays(String(settings.trialDays));
@@ -70,6 +73,7 @@ export default function CreateTenantDialog({ open, onOpenChange }) {
       queryClient.invalidateQueries({ queryKey: ['tenants'] });
       queryClient.invalidateQueries({ queryKey: ['platform-analytics'] });
       onOpenChange(false);
+      toast.success('Tenant created');
     },
   });
   const errs = fieldErrors(mutation.error);
@@ -93,6 +97,7 @@ export default function CreateTenantDialog({ open, onOpenChange }) {
     const payload = {};
     Object.entries(form).forEach(([k, v]) => { if (typeof v === 'string' && v.trim() !== '') payload[k] = v.trim(); });
     // Only send what the admin changed. Omitted = platform defaults.
+    if (accountManagerId) payload.accountManagerId = accountManagerId;
     if (customRate && rate !== '' && Number(rate) !== defaultRate) payload.ratePerBed = Number(rate);
     if (trialDays !== '' && Number(trialDays) !== Number(settings?.trialDays)) payload.trialDays = parseInt(trialDays, 10);
     if (featuresTouched) payload.features = features;
@@ -125,7 +130,7 @@ export default function CreateTenantDialog({ open, onOpenChange }) {
               <Field label="Last Name *"><Input value={form.adminLastName} onChange={set('adminLastName')} required />{err('adminLastName')}</Field>
               <Field label="Admin Email *"><Input type="email" value={form.adminEmail} onChange={set('adminEmail')} required />{err('adminEmail')}</Field>
               <Field label="Password *">
-                <Input type="password" value={form.adminPassword} onChange={set('adminPassword')} required placeholder="Admin@123456" />
+                <PasswordInput value={form.adminPassword} onChange={set('adminPassword')} required placeholder="Admin@123456" />
                 <p className="text-xs text-slate-400">Min 8 chars, uppercase, lowercase, number</p>{err('adminPassword')}
               </Field>
             </div>

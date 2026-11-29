@@ -25,6 +25,15 @@ export function usePermission(code) {
   return useAuthStore((s) => (s.user?.permissions || []).includes(code));
 }
 
+/** True when a tenant user holds exclusively read-only (`:read`) permissions (IAM read-only sub-admin). */
+export function useIsReadOnly() {
+  return useAuthStore((s) => {
+    if (!s.user || s.user.scope === 'PLATFORM') return false;
+    const perms = s.user.permissions || [];
+    return perms.length > 0 && perms.every((p) => p.endsWith(':read'));
+  });
+}
+
 /** Permission helpers for platform employees: can(code) / canAny(...codes). */
 export function useCan() {
   const permissions = useAuthStore((s) => s.user?.permissions);
