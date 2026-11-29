@@ -8,7 +8,10 @@ import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { TableSkeleton } from '@/components/ui/skeleton';
 import { formatDate } from '@/lib/utils';
+import { toast } from '@/hooks/useToast';
 import { formatINR } from '@/lib/features';
 import { useCan } from '@/hooks/useFeature';
 import { PERM } from '@/lib/permissions';
@@ -29,6 +32,7 @@ export default function PlatformTenantsPage() {
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState(() => new Set());
   const [assignOpen, setAssignOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const queryClient = useQueryClient();
 
   const accountManagerId = sp.get('accountManagerId') || '';
@@ -68,11 +72,18 @@ export default function PlatformTenantsPage() {
 
   const actionMutation = useMutation({
     mutationFn: ({ id, action }) => api.post(`/platform/tenants/${id}/${action}`),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['tenants'] }),
+    onSuccess: (_, vars) => {
+      queryClient.invalidateQueries({ queryKey: ['tenants'] });
+      toast.success(vars.action === 'suspend' ? 'Tenant suspended' : 'Tenant activated');
+    },
   });
   const deleteMutation = useMutation({
     mutationFn: (id) => api.delete(`/platform/tenants/${id}`),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['tenants'] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['tenants'] });
+      setDeleteTarget(null);
+      toast.success('Tenant deleted');
+    },
   });
 
   const tenants = data?.data || [];
@@ -166,8 +177,8 @@ export default function PlatformTenantsPage() {
                           <Button variant="ghost" size="icon" title="Activate" onClick={() => actionMutation.mutate({ id: tenant.id, action: 'activate' })}><Play className="h-4 w-4 text-emerald-500" /></Button>
                         )}
                         {can(PERM.TENANTS_DELETE) && (
-                          <Button variant="ghost" size="icon" title="Delete" onClick={() => { if (confirm(`Delete tenant "${tenant.name}"? This soft-deletes the account.`)) deleteMutation.mutate(tenant.id); }}>
-                            <Trash2 className="h-4 w-4 text-red-400 hover:text-red-600" />
+                          <Button variant="ghost" size="icon" title="Delete" onClick={() => setDeleteTarget(tenant)}>
+                            <Trash2 className="h-4 w-4 text-rose-500" />
                           </Button>
                         )}
                       </div>
@@ -183,6 +194,15 @@ export default function PlatformTenantsPage() {
 
       <CreateTenantDialog open={open} onOpenChange={setOpen} />
       <AssignManagerDialog open={assignOpen} onOpenChange={setAssignOpen} tenantIds={[...selected]} onDone={() => setSelected(new Set())} />
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onOpenChange={(o) => !o && setDeleteTarget(null)}
+        title="Delete tenant?"
+        description={`Soft-delete "${deleteTarget?.name}"? Their admins and staff will lose workspace access.`}
+        confirmText="Delete Tenant"
+        loading={deleteMutation.isPending}
+        onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
+      />
     </div>
   );
 }

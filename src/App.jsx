@@ -1,10 +1,12 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useEffect } from 'react';
+import { ClickSpark } from '@/components/ui/react-bits';
+import { InteractiveCursor, LiveAtmosphere } from '@/components/ui/interactive-effects';
 import { FeatureRoute, PermissionRoute } from '@/components/shared/FeatureGate';
 import { LockedFeatureModal } from '@/components/shared/LockedFeature';
 import { FEATURE, ROLES_PERMISSION } from '@/lib/features';
-import { refreshEnabledFeatures, refreshPlatformProfile } from '@/lib/api';
+import { ensureFreshSession, refreshEnabledFeatures, refreshPlatformProfile } from '@/lib/api';
 import PricingPage from '@/pages/PricingPage';
 import { ProtectedRoute, PublicRoute } from '@/components/shared/ProtectedRoute';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
@@ -52,7 +54,13 @@ import { RequirePermission } from '@/components/team/common';
 import { PERM } from '@/lib/permissions';
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: 1, staleTime: 30000 } },
+  defaultOptions: {
+    queries: {
+      retry: 1,
+      staleTime: 60000,
+      refetchOnWindowFocus: false,
+    },
+  },
 });
 
 // Routes for platform employees. Every page is guarded by permissions (never by role names).
@@ -113,6 +121,7 @@ function TenantRoutes({ hasRoles }) {
       <Route path="profile" element={<ProfilePage />} />
       <Route path="change-password" element={<ChangePasswordPage />} />
       <Route path="roles" element={<PermissionRoute allowed={hasRoles}><RolesPage /></PermissionRoute>} />
+      <Route path="*" element={<Navigate to="/" replace />} />
     </Route>
   );
 }
@@ -123,9 +132,12 @@ function AppRoutes() {
   const hasRoles = useAuthStore((s) => (s.user?.permissions || []).includes(ROLES_PERMISSION));
   const token = useAuthStore((s) => s.accessToken);
 
-  // Refresh the enabled feature list on app start (tenant users).
+  // Refresh the enabled feature list on app start (tenant users), and purge query cache on sign-out/user switch.
   useEffect(() => {
-    if (!token) return;
+    if (!token) {
+      queryClient.clear();
+      return;
+    }
     if (isPlatform) refreshPlatformProfile(); else refreshEnabledFeatures();
   }, [token, isPlatform]);
   const mustChangePassword = useAuthStore((s) => isPlatform && !!s.user?.mustChangePassword);
@@ -151,17 +163,37 @@ function GlobalFeatureModal() {
 }
 
 export default function App() {
-  // Check session on page load — auto-logout after 12h
+  // Keep active session silently refreshed while logged in — never auto-logout until manual sign out
   useEffect(() => {
     useAuthStore.getState().checkSession();
+    const keepAlive = () => {
+      if (useAuthStore.getState().refreshToken) {
+        ensureFreshSession().catch(() => {});
+      }
+    };
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') keepAlive();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    const timer = window.setInterval(keepAlive, 8 * 60 * 1000);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.clearInterval(timer);
+    };
   }, []);
 
   return (
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <AppRoutes />
-        <GlobalFeatureModal />
-      </BrowserRouter>
+      <LiveAtmosphere />
+      <InteractiveCursor />
+      <ClickSpark sparkColor="#D4AF37" sparkCount={8} sparkRadius={20}>
+        <BrowserRouter>
+          <div className="relative z-[1]">
+            <AppRoutes />
+            <GlobalFeatureModal />
+          </div>
+        </BrowserRouter>
+      </ClickSpark>
     </QueryClientProvider>
   );
 }

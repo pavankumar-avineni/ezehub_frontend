@@ -21,6 +21,7 @@ export default function EmployeesPage() {
   const { can } = useCan();
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
+  const [deptInput, setDeptInput] = useState('');
   const [filters, setFilters] = useState({ status: '', roleId: '', department: '', isActive: '' });
   const [page, setPage] = useState(1);
   const [createOpen, setCreateOpen] = useState(false);
@@ -30,6 +31,11 @@ export default function EmployeesPage() {
     const t = setTimeout(() => { setSearch(searchInput.trim()); setPage(1); }, 350);
     return () => clearTimeout(t);
   }, [searchInput]);
+
+  useEffect(() => {
+    const t = setTimeout(() => { setFilters((f) => ({ ...f, department: deptInput.trim() })); setPage(1); }, 350);
+    return () => clearTimeout(t);
+  }, [deptInput]);
 
   const set = (k) => (e) => { setFilters((f) => ({ ...f, [k]: e.target.value })); setPage(1); };
   const params = { page, limit: 20, sortBy: 'employeeCode', sortOrder: 'asc', ...(search && { search }), ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v !== '')) };
@@ -66,8 +72,8 @@ export default function EmployeesPage() {
           <option value="">All roles</option>
           {(roles || []).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
         </NativeSelect>
-        <Input className="w-44" placeholder="Department" value={filters.department} onChange={set('department')} />
-        <NativeSelect className="w-36" value={filters.isActive} onChange={set('isActive')} aria-label="Active">
+        <Input className="w-44" placeholder="Department" value={deptInput} onChange={(e) => setDeptInput(e.target.value)} />
+        <NativeSelect className="w-44" value={filters.isActive} onChange={set('isActive')} aria-label="Active">
           <option value="">Active + inactive</option>
           <option value="true">Active only</option>
           <option value="false">Inactive only</option>

@@ -13,10 +13,10 @@ export const SERVICE_TYPES = ['REPAIR', 'SERVICE', 'INSPECTION'];
 export const ATTACHMENT_KINDS = ['IMAGE', 'INVOICE', 'WARRANTY', 'OTHER'];
 
 export const selectClass =
-  'flex h-10 w-full rounded-xl border border-blue-200/50 dark:border-blue-800/30 bg-white/70 dark:bg-slate-800/50 backdrop-blur-sm px-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400/40 transition-all disabled:opacity-50';
+  'flex h-9 w-full rounded-lg border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 text-sm text-slate-900 dark:text-slate-100 shadow-xs focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-colors disabled:cursor-not-allowed disabled:opacity-50';
 
 export const textareaClass =
-  'flex w-full rounded-xl border border-blue-200/50 dark:border-blue-800/30 bg-white/70 dark:bg-slate-800/50 backdrop-blur-sm px-3 py-2 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-400/40 transition-all';
+  'flex w-full rounded-lg border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 shadow-xs placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-colors';
 
 export function NativeSelect({ className, children, ...props }) {
   return <select className={cn(selectClass, className)} {...props}>{children}</select>;
@@ -24,10 +24,10 @@ export function NativeSelect({ className, children, ...props }) {
 
 export function Field({ label, error, children, className }) {
   return (
-    <div className={cn('space-y-2', className)}>
+    <div className={cn('space-y-1.5', className)}>
       {label && <Label>{label}</Label>}
       {children}
-      {error && <p className="text-xs text-red-500">{error}</p>}
+      {error && <p className="text-xs font-medium text-rose-600 dark:text-rose-400">{error}</p>}
     </div>
   );
 }
@@ -36,14 +36,14 @@ export function DetailField({ label, value }) {
   return (
     <div>
       <span className="text-xs text-slate-500 dark:text-slate-400">{label}</span>
-      <p className="text-sm font-medium text-slate-800 dark:text-white break-words">{value || value === 0 ? value : '-'}</p>
+      <p className="text-sm font-medium text-slate-900 dark:text-white break-words mt-0.5">{value || value === 0 ? value : '-'}</p>
     </div>
   );
 }
 
 export function SectionTitle({ children, className }) {
   return (
-    <p className={cn('text-blue-700 dark:text-blue-300 font-semibold text-xs uppercase tracking-wider mb-3', className)}>
+    <p className={cn('text-slate-500 dark:text-slate-400 font-semibold text-[11px] uppercase tracking-wider mb-3', className)}>
       {children}
     </p>
   );
@@ -51,7 +51,7 @@ export function SectionTitle({ children, className }) {
 
 export function ErrorText({ error }) {
   const msg = errorMessage(error);
-  return msg ? <p className="text-sm text-red-500">{msg}</p> : null;
+  return msg ? <p className="rounded-lg border border-rose-200 bg-rose-50 dark:border-rose-800/50 dark:bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300">{msg}</p> : null;
 }
 
 export { errorMessage };
@@ -130,8 +130,8 @@ export function downloadBlob(blob, filename) {
 export function Pagination({ pagination, onPage }) {
   if (!pagination || pagination.totalPages <= 1) return null;
   return (
-    <div className="flex items-center justify-between px-4 py-3 border-t border-blue-100/50 dark:border-blue-900/30">
-      <p className="text-xs text-slate-500 dark:text-slate-400">
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3 border-t border-slate-200/80 dark:border-slate-800">
+      <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
         Page {pagination.page} of {pagination.totalPages} · {pagination.total} total
       </p>
       <div className="flex gap-2">
@@ -148,22 +148,22 @@ export function Pagination({ pagination, onPage }) {
 
 export function TabBar({ tabs, value, onChange }) {
   return (
-    <div className="flex gap-1 overflow-x-auto rounded-xl bg-blue-50/60 dark:bg-slate-800/50 p-1 w-fit max-w-full">
+    <div className="flex gap-1 overflow-x-auto rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/80 p-1 w-fit max-w-full">
       {tabs.map((t) => (
         <button
           key={t.value}
           type="button"
           onClick={() => onChange(t.value)}
           className={cn(
-            'whitespace-nowrap rounded-lg px-3.5 py-1.5 text-sm font-medium transition-all',
+            'whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition-all',
             value === t.value
-              ? 'bg-white dark:bg-slate-700 text-blue-700 dark:text-blue-300 shadow-sm'
-              : 'text-slate-600 dark:text-slate-400 hover:text-blue-700 dark:hover:text-blue-300'
+              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
           )}
         >
           {t.label}
           {t.count > 0 && (
-            <span className="ml-1.5 rounded-md bg-blue-500/10 px-1.5 py-0.5 text-[11px] text-blue-700 dark:text-blue-300">{t.count}</span>
+            <span className="ml-1.5 rounded-md bg-primary/10 px-1.5 py-0.5 text-[11px] font-semibold text-primary">{t.count}</span>
           )}
         </button>
       ))}
@@ -173,7 +173,7 @@ export function TabBar({ tabs, value, onChange }) {
 
 export function CodeChip({ children }) {
   return (
-    <span className="inline-flex items-center rounded-lg px-2 py-0.5 text-xs font-semibold bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300">
+    <span className="inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold font-mono bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 ring-1 ring-inset ring-slate-200 dark:ring-slate-700">
       {children}
     </span>
   );

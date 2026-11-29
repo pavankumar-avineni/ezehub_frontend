@@ -4,13 +4,19 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContaine
 import api from '@/lib/api';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { StatCard } from '@/components/shared/StatCard';
+import { StatCardSkeleton } from '@/components/ui/skeleton';
 import { formatINR } from '@/lib/features';
 import { useCan } from '@/hooks/useFeature';
 import { PERM } from '@/lib/permissions';
 import { Link } from 'react-router-dom';
 
-const COLORS = ['#8b5cf6', '#10b981', '#ef4444', '#94a3b8'];
-const tooltipStyle = { borderRadius: '12px', border: '1px solid rgba(59,130,246,0.2)', backdropFilter: 'blur(10px)', background: 'rgba(255,255,255,0.9)' };
+const COLORS = ['#4f46e5', '#10b981', '#e11d48', '#94a3b8'];
+const tooltipStyle = {
+  borderRadius: '0.75rem',
+  border: '1px solid hsl(var(--border))',
+  backgroundColor: 'hsl(var(--card))',
+  color: 'hsl(var(--foreground))',
+};
 
 export default function PlatformDashboardPage() {
   const { can } = useCan();
@@ -36,22 +42,20 @@ export default function PlatformDashboardPage() {
       <PageHeader title="Platform Dashboard" description="Overview of all tenants and subscription metrics" />
 
       {isLoading ? (
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-          {[...Array(4)].map((_, i) => <div key={i} className="h-32 rounded-2xl glass-card animate-pulse shimmer-glass" />)}
-        </div>
+        <StatCardSkeleton count={8} />
       ) : (
         <>
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4 mb-4">
-            <StatCard title="Total Tenants" value={data?.totalTenants ?? 0} icon={Building2} />
-            <StatCard title="Active Tenants" value={data?.activeTenants ?? 0} icon={Users} subtitle="Currently operational" />
-            <StatCard title="Suspended" value={data?.suspendedTenants ?? 0} icon={AlertTriangle} />
-            <StatCard title="Active Rate" value={`${data?.activeTenants && data?.totalTenants ? Math.round((data.activeTenants / data.totalTenants) * 100) : 0}%`} icon={TrendingUp} />
+            <StatCard title="Total Tenants" value={data?.totalTenants ?? 0} icon={Building2} tone="blue" />
+            <StatCard title="Active Tenants" value={data?.activeTenants ?? 0} icon={Users} subtitle="Currently operational" tone="emerald" />
+            <StatCard title="Suspended" value={data?.suspendedTenants ?? 0} icon={AlertTriangle} tone="rose" />
+            <StatCard title="Active Rate" value={`${data?.activeTenants && data?.totalTenants ? Math.round((data.activeTenants / data.totalTenants) * 100) : 0}%`} icon={TrendingUp} tone="indigo" />
           </div>
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4 mb-8">
-            <StatCard title="Trial Tenants" value={billing?.trialTenants ?? '-'} subtitle={`Trial pipeline: ${formatINR(billing?.trialPipeline)} / month`} icon={Clock} />
-            <StatCard title="Paying Tenants" value={billing?.payingTenants ?? '-'} icon={BadgeCheck} />
-            <StatCard title="Billable Beds" value={billing?.totalBillableBeds ?? data?.totalBillableBeds ?? 0} subtitle={`Default rate ${formatINR(data?.defaultRatePerBed)} per bed · ${data?.trialDays ?? 0}-day trial`} icon={BedDouble} />
-            <StatCard title="Expected Monthly Recurring" value={formatINR(billing?.estimatedMonthlyRecurring)} subtitle={`Collected this month: ${formatINR(billing?.monthlyRevenue)}`} icon={Repeat} />
+            <StatCard title="Trial Tenants" value={billing?.trialTenants ?? '-'} subtitle={`Trial pipeline: ${formatINR(billing?.trialPipeline)} / month`} icon={Clock} tone="indigo" />
+            <StatCard title="Paying Tenants" value={billing?.payingTenants ?? '-'} icon={BadgeCheck} tone="emerald" />
+            <StatCard title="Billable Beds" value={billing?.totalBillableBeds ?? data?.totalBillableBeds ?? 0} subtitle={`Default rate ${formatINR(data?.defaultRatePerBed)} per bed · ${data?.trialDays ?? 0}-day trial`} icon={BedDouble} tone="blue" />
+            <StatCard title="Expected Monthly Recurring" value={formatINR(billing?.estimatedMonthlyRecurring)} subtitle={`Collected this month: ${formatINR(billing?.monthlyRevenue)}`} icon={Repeat} tone="amber" />
           </div>
 
           <div className="grid gap-6 lg:grid-cols-2">

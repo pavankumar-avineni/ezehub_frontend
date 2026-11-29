@@ -3,15 +3,23 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Bell, BellOff, CheckCheck } from 'lucide-react';
 import api from '@/lib/api';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { Pagination } from '@/components/shared/Pagination';
+import { EmptyState } from '@/components/shared/EmptyState';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
-import { ErrorText, Pagination, TabBar, formatDateTime } from '@/components/inventory/common';
+import { ErrorText, formatDateTime } from '@/components/inventory/common';
+import { errorMessage } from '@/lib/errors';
+import { toast } from '@/hooks/useToast';
 
 const PAGE_SIZE = 20;
 
-/** The API returns { notifications, unreadCount, pagination: { page, limit, total } } inside `data`. */
 export function normalizeNotifications(payload) {
-  if (Array.isArray(payload)) return { notifications: payload, unreadCount: payload.filter((n) => !n.readAt).length, pagination: null };
+  if (Array.isArray(payload)) {
+    return { notifications: payload, unreadCount: payload.filter((n) => !n.readAt).length, pagination: null };
+  }
   return {
     notifications: payload?.notifications || [],
     unreadCount: payload?.unreadCount ?? 0,
@@ -21,25 +29,34 @@ export function normalizeNotifications(payload) {
 
 export default function NotificationsPage() {
   const queryClient = useQueryClient();
-  const [filter, setFilter] = useState('all'); // all | unread
+  const [filter, setFilter] = useState('all');
   const [page, setPage] = useState(1);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['notifications', page],
-    queryFn: async () => normalizeNotifications((await api.get('/tenant/notifications', { params: { page, limit: PAGE_SIZE } })).data.data),
+    queryFn: async () =>
+      normalizeNotifications((await api.get('/tenant/notifications', { params: { page, limit: PAGE_SIZE } })).data.data),
     refetchInterval: 30000,
   });
 
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ['notifications'] }).then(() => queryClient.invalidateQueries({ queryKey: ['notifications-unread'] }));
+  const refresh = () =>
+    queryClient.invalidateQueries({ queryKey: ['notifications'] }).then(() =>
+      queryClient.invalidateQueries({ queryKey: ['notifications-unread'] })
+    );
 
   const readMutation = useMutation({
     mutationFn: (id) => api.put(`/tenant/notifications/${id}/read`),
     onSuccess: refresh,
+    onError: (e) => toast.error('Action failed', errorMessage(e)),
   });
 
   const readAllMutation = useMutation({
     mutationFn: () => api.put('/tenant/notifications/read-all'),
-    onSuccess: refresh,
+    onSuccess: () => {
+      refresh();
+      toast.success('All notifications marked as read');
+    },
+    onError: (e) => toast.error('Action failed', errorMessage(e)),
   });
 
   const all = data?.notifications || [];
@@ -58,49 +75,75 @@ export default function NotificationsPage() {
         actions={
           unreadCount > 0 && (
             <Button variant="outline" onClick={() => readAllMutation.mutate()} disabled={readAllMutation.isPending}>
-              <CheckCheck className="h-4 w-4" /> {readAllMutation.isPending ? 'Marking...' : 'Mark all read'}
+              <CheckCheck className="h-4 w-4" />
+              {readAllMutation.isPending ? 'Marking...' : 'Mark all read'}
             </Button>
           )
         }
       />
 
       <div className="mb-4">
-        <TabBar
-          tabs={[{ value: 'all', label: 'All' }, { value: 'unread', label: 'Unread', count: unreadCount }]}
-          value={filter}
-          onChange={setFilter}
-        />
+        <Tabs value={filter} onValueChange={setFilter}>
+          <TabsList>
+            <TabsTrigger value="all">All</TabsTrigger>
+            <TabsTrigger value="unread">
+              Unread {unreadCount > 0 && <span className="ml-1 rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">{unreadCount}</span>}
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
       </div>
+
       <ErrorText error={error || readMutation.error || readAllMutation.error} />
 
-      <div className="glass-card overflow-hidden">
+      <Card className="overflow-hidden">
         {isLoading ? (
-          <p className="text-center py-10 text-slate-400">Loading...</p>
-        ) : list.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 py-12 text-slate-400">
-            <BellOff className="h-8 w-8" />
-            <p>{filter === 'unread' ? 'You are all caught up' : 'No notifications'}</p>
+          <div className="p-4 space-y-3">
+            {[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-16 rounded-xl" />)}
           </div>
+        ) : list.length === 0 ? (
+          <EmptyState
+            icon={BellOff}
+            title={filter === 'unread' ? 'You are all caught up' : 'No notifications'}
+            description={filter === 'unread' ? 'Every alert has been reviewed.' : 'System and operational alerts will show here.'}
+            className="border-0 rounded-none"
+          />
         ) : (
-          <ul className="divide-y divide-blue-100/50 dark:divide-blue-900/30">
+          <ul className="divide-y divide-slate-100 dark:divide-slate-800/80">
             {list.map((n) => {
               const unread = !n.readAt;
               return (
-                <li key={n.id} className={cn('flex items-start gap-3 px-4 py-3', unread && 'bg-blue-50/50 dark:bg-blue-900/10')}>
-                  <div className={cn('mt-0.5 rounded-xl p-2', unread ? 'bg-blue-500/10 text-blue-600' : 'bg-slate-500/10 text-slate-400')}>
+                <li
+                  key={n.id}
+                  className={cn(
+                    'flex items-start gap-3.5 px-4 sm:px-5 py-3.5 transition-colors',
+                    unread && 'bg-primary/[0.03] dark:bg-primary/[0.06]'
+                  )}
+                >
+                  <div
+                    className={cn(
+                      'mt-0.5 rounded-lg p-2 shrink-0',
+                      unread ? 'bg-primary/10 text-primary' : 'bg-slate-100 dark:bg-slate-800 text-slate-400'
+                    )}
+                  >
                     <Bell className="h-4 w-4" />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className={cn('text-sm text-slate-800 dark:text-white', unread ? 'font-semibold' : 'font-medium')}>{n.title}</p>
-                      <span className="shrink-0 text-xs text-slate-500">{formatDateTime(n.createdAt)}</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className={cn('text-sm text-slate-900 dark:text-white flex items-center gap-2', unread ? 'font-semibold' : 'font-medium')}>
+                        {n.title}
+                        {unread && <span className="h-2 w-2 rounded-full bg-primary" />}
+                      </p>
+                      <span className="shrink-0 text-xs text-slate-400 tabular-nums">{formatDateTime(n.createdAt)}</span>
                     </div>
                     <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-300 break-words">{n.message}</p>
                   </div>
                   {unread && (
                     <Button
-                      variant="ghost" size="sm" className="shrink-0 text-blue-600 hover:text-blue-800"
-                      disabled={readMutation.isPending} onClick={() => readMutation.mutate(n.id)}
+                      variant="ghost"
+                      size="xs"
+                      className="shrink-0 text-primary"
+                      disabled={readMutation.isPending}
+                      onClick={() => readMutation.mutate(n.id)}
                     >
                       Mark read
                     </Button>
@@ -111,7 +154,7 @@ export default function NotificationsPage() {
           </ul>
         )}
         <Pagination pagination={pagination} onPage={setPage} />
-      </div>
+      </Card>
     </div>
   );
 }

@@ -1,30 +1,45 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
+import { Plus, Wrench, Loader2 } from 'lucide-react';
 import api from '@/lib/api';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { DataToolbar } from '@/components/shared/DataToolbar';
+import { Pagination } from '@/components/shared/Pagination';
+import { EmptyState } from '@/components/shared/EmptyState';
+import { FormAlert } from '@/components/shared/FormAlert';
 import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { NativeSelect } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import { TableSkeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { DetailField, SectionTitle } from '@/components/inventory/common';
 import { formatDate, formatCurrency } from '@/lib/utils';
-
-function DetailField({ label, value }) {
-  return (
-    <div>
-      <span className="text-xs text-slate-500 dark:text-slate-400">{label}</span>
-      <p className="text-sm font-medium text-slate-800 dark:text-white">{value || '-'}</p>
-    </div>
-  );
-}
+import { errorMessage, fieldErrors } from '@/lib/errors';
+import { useFeature } from '@/hooks/useFeature';
+import { FEATURE } from '@/lib/features';
+import { toast } from '@/hooks/useToast';
 
 export default function MaintenancePage() {
+  const hasStaff = useFeature(FEATURE.STAFF);
+  const [statusFilter, setStatusFilter] = useState('');
+  const [priorityFilter, setPriorityFilter] = useState('');
+  const [buildingFilter, setBuildingFilter] = useState('');
+  const [page, setPage] = useState(1);
+
   const [open, setOpen] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
   const [detailOpen, setDetailOpen] = useState(false);
-  const [form, setForm] = useState({ buildingId: '', title: '', description: '', category: 'GENERAL', priority: 'MEDIUM' });
+
+  const [form, setForm] = useState({
+    buildingId: '', title: '', description: '', category: 'GENERAL', priority: 'MEDIUM',
+    scheduledDate: '', assignedStaffId: '',
+  });
+  const [updateForm, setUpdateForm] = useState({ assignedStaffId: '', cost: '', notes: '', scheduledDate: '' });
   const [errors, setErrors] = useState({});
   const queryClient = useQueryClient();
 
@@ -33,9 +48,24 @@ export default function MaintenancePage() {
     queryFn: async () => (await api.get('/tenant/buildings', { params: { limit: 100 } })).data.data,
   });
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['maintenance'],
-    queryFn: async () => (await api.get('/tenant/maintenance', { params: { limit: 50 } })).data,
+  const { data: staffList } = useQuery({
+    queryKey: ['staff-list'],
+    queryFn: async () => (await api.get('/tenant/staff', { params: { limit: 100 } })).data.data,
+    enabled: hasStaff && (open || detailOpen),
+  });
+
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['maintenance', page, statusFilter, priorityFilter, buildingFilter],
+    queryFn: async () =>
+      (await api.get('/tenant/maintenance', {
+        params: {
+          page,
+          limit: 20,
+          ...(statusFilter && { status: statusFilter }),
+          ...(priorityFilter && { priority: priorityFilter }),
+          ...(buildingFilter && { buildingId: buildingFilter }),
+        },
+      })).data,
   });
 
   const { data: detailData, isLoading: detailLoading } = useQuery({
@@ -44,26 +74,30 @@ export default function MaintenancePage() {
     enabled: !!selectedId,
   });
 
+  const invalidate = () => {
+    queryClient.invalidateQueries({ queryKey: ['maintenance'] });
+    queryClient.invalidateQueries({ queryKey: ['maintenance-detail', selectedId] });
+  };
+
   const createMutation = useMutation({
     mutationFn: (payload) => api.post('/tenant/maintenance', payload),
-    onSuccess: () => { 
-      queryClient.invalidateQueries({ queryKey: ['maintenance'] }); 
-      setOpen(false); 
-      setForm({ buildingId: '', title: '', description: '', category: 'GENERAL', priority: 'MEDIUM' });
+    onSuccess: () => {
+      invalidate();
+      setOpen(false);
+      setForm({ buildingId: '', title: '', description: '', category: 'GENERAL', priority: 'MEDIUM', scheduledDate: '', assignedStaffId: '' });
       setErrors({});
+      toast.success('Maintenance request created');
     },
-    onError: (error) => {
-      if (error.response?.data?.errors) {
-        const fieldErrors = {};
-        error.response.data.errors.forEach(err => { fieldErrors[err.field] = err.message; });
-        setErrors(fieldErrors);
-      }
-    }
+    onError: (err) => setErrors(fieldErrors(err)),
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, status }) => api.put(`/tenant/maintenance/${id}`, { status }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['maintenance'] }),
+    mutationFn: ({ id, ...payload }) => api.put(`/tenant/maintenance/${id}`, payload),
+    onSuccess: () => {
+      invalidate();
+      toast.success('Maintenance request updated');
+    },
+    onError: (err) => toast.error('Update failed', errorMessage(err)),
   });
 
   const items = data?.data || [];
@@ -71,165 +105,289 @@ export default function MaintenancePage() {
   const handleSubmit = (e) => {
     e.preventDefault();
     setErrors({});
-    if (!form.buildingId) { setErrors({ buildingId: 'Please select a building' }); return; }
-    if (form.title.trim().length < 3) { setErrors({ title: 'Title must be at least 3 characters' }); return; }
-    if (form.description.trim().length < 10) { setErrors({ description: 'Description must be at least 10 characters' }); return; }
+    if (!form.buildingId) return setErrors({ buildingId: 'Please select a building' });
+    if (form.title.trim().length < 3) return setErrors({ title: 'Title must be at least 3 characters' });
+    if (form.description.trim().length < 10) return setErrors({ description: 'Description must be at least 10 characters' });
+
     createMutation.mutate({
       buildingId: form.buildingId,
       title: form.title.trim(),
       description: form.description.trim(),
       category: form.category,
       priority: form.priority,
+      ...(form.scheduledDate && { scheduledDate: new Date(form.scheduledDate).toISOString() }),
+      ...(form.assignedStaffId && { assignedStaffId: form.assignedStaffId }),
     });
-  };
-
-  const handleRowClick = (id) => {
-    setSelectedId(id);
-    setDetailOpen(true);
   };
 
   return (
     <div>
       <PageHeader
         title="Maintenance"
-        description="Track and resolve facility maintenance requests"
+        description="Schedule, assign, and complete property repair work"
         actions={
-          <Button onClick={() => setOpen(true)} className="gap-2">
+          <Button onClick={() => { setErrors({}); setOpen(true); }}>
             <Plus className="h-4 w-4" /> New Request
           </Button>
         }
       />
-      <div className="glass-card overflow-hidden">
-        <Table>
-          <TableHeader><TableRow><TableHead>Title</TableHead><TableHead>Category</TableHead><TableHead>Priority</TableHead><TableHead>Status</TableHead><TableHead>Scheduled</TableHead><TableHead className="w-[140px]">Actions</TableHead></TableRow></TableHeader>
-          <TableBody>
-            {isLoading ? <TableRow><TableCell colSpan={6} className="text-center py-8 text-slate-400">Loading...</TableCell></TableRow>
-              : items.length === 0 ? <TableRow><TableCell colSpan={6} className="text-center py-8 text-slate-400">No maintenance requests</TableCell></TableRow>
-              : items.map((m) => (
-                <TableRow key={m.id} className="cursor-pointer hover:bg-blue-50/50 dark:hover:bg-blue-900/20" onClick={() => handleRowClick(m.id)}>
-                  <TableCell className="font-semibold text-slate-800 dark:text-white">{m.title}</TableCell>
-                  <TableCell>{m.category}</TableCell>
+
+      <DataToolbar
+        filters={
+          <>
+            <NativeSelect value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }} className="w-36">
+              <option value="">All Statuses</option>
+              {['PENDING', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'].map((s) => (
+                <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>
+              ))}
+            </NativeSelect>
+            <NativeSelect value={priorityFilter} onChange={(e) => { setPriorityFilter(e.target.value); setPage(1); }} className="w-36">
+              <option value="">All Priorities</option>
+              {['LOW', 'MEDIUM', 'HIGH', 'URGENT'].map((p) => (
+                <option key={p} value={p}>{p}</option>
+              ))}
+            </NativeSelect>
+            <NativeSelect value={buildingFilter} onChange={(e) => { setBuildingFilter(e.target.value); setPage(1); }} className="w-40">
+              <option value="">All Buildings</option>
+              {(buildings || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </NativeSelect>
+          </>
+        }
+      />
+
+      {error && <FormAlert error={error} className="mb-4" />}
+
+      {isLoading ? (
+        <TableSkeleton rows={6} cols={6} />
+      ) : items.length === 0 ? (
+        <EmptyState
+          icon={Wrench}
+          title="No maintenance requests"
+          description="Log plumbing, electrical, or facility maintenance tickets here."
+          action={<Button onClick={() => setOpen(true)}><Plus className="h-4 w-4" /> New Request</Button>}
+        />
+      ) : (
+        <Card className="overflow-hidden">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Title</TableHead>
+                <TableHead>Property / Staff</TableHead>
+                <TableHead>Category</TableHead>
+                <TableHead>Priority</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Scheduled</TableHead>
+                <TableHead className="text-right">Quick Action</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {items.map((m) => (
+                <TableRow
+                  key={m.id}
+                  className="cursor-pointer"
+                  onClick={() => {
+                    setSelectedId(m.id);
+                    setUpdateForm({
+                      assignedStaffId: m.assignedStaffId || '',
+                      cost: m.cost ? String(m.cost) : '',
+                      notes: m.notes || '',
+                      scheduledDate: m.scheduledDate ? String(m.scheduledDate).slice(0, 10) : '',
+                    });
+                    setDetailOpen(true);
+                  }}
+                >
+                  <TableCell className="font-medium text-slate-900 dark:text-white">{m.title}</TableCell>
+                  <TableCell className="text-xs text-slate-500">
+                    {m.building?.name || '-'}
+                    {m.assignedStaff && <span className="block text-slate-400">Assigned: {m.assignedStaff.firstName} {m.assignedStaff.lastName}</span>}
+                  </TableCell>
+                  <TableCell className="text-xs">{m.category}</TableCell>
                   <TableCell><StatusBadge status={m.priority} /></TableCell>
                   <TableCell><StatusBadge status={m.status} /></TableCell>
-                  <TableCell>{formatDate(m.scheduledDate)}</TableCell>
-                  <TableCell>
-                    <div onClick={(e) => e.stopPropagation()}>
-                      {m.status === 'PENDING' && (<Button variant="outline" size="sm" onClick={() => updateMutation.mutate({ id: m.id, status: 'IN_PROGRESS' })}>Start</Button>)}
-                      {m.status === 'IN_PROGRESS' && (<Button variant="outline" size="sm" onClick={() => updateMutation.mutate({ id: m.id, status: 'COMPLETED' })}>Complete</Button>)}
-                    </div>
+                  <TableCell className="tabular-nums">{formatDate(m.scheduledDate)}</TableCell>
+                  <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
+                    {m.status === 'PENDING' && (
+                      <Button variant="outline" size="xs" disabled={updateMutation.isPending} onClick={() => updateMutation.mutate({ id: m.id, status: 'IN_PROGRESS' })}>
+                        Start
+                      </Button>
+                    )}
+                    {m.status === 'IN_PROGRESS' && (
+                      <Button variant="success" size="xs" disabled={updateMutation.isPending} onClick={() => updateMutation.mutate({ id: m.id, status: 'COMPLETED' })}>
+                        Complete
+                      </Button>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}
-          </TableBody>
-        </Table>
-      </div>
+            </TableBody>
+          </Table>
+          <Pagination pagination={data?.pagination} onPage={setPage} />
+        </Card>
+      )}
 
-      {/* Create Maintenance Request Dialog */}
+      {/* Create Request Dialog */}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader><DialogTitle>New Maintenance Request</DialogTitle></DialogHeader>
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-3.5">
             <div className="space-y-1.5">
               <Label>Building *</Label>
-              <select
-                className="flex h-10 w-full rounded-xl border border-blue-200/50 dark:border-blue-800/30 bg-white/70 dark:bg-slate-800/50 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400/40"
-                value={form.buildingId}
-                onChange={(e) => setForm({ ...form, buildingId: e.target.value })}
-                required
-              >
+              <NativeSelect value={form.buildingId} onChange={(e) => setForm({ ...form, buildingId: e.target.value })} required>
                 <option value="">Select building</option>
                 {(buildings || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </select>
-              {errors.buildingId && <p className="text-xs text-red-500">{errors.buildingId}</p>}
+              </NativeSelect>
+              {errors.buildingId && <p className="text-xs text-rose-600">{errors.buildingId}</p>}
             </div>
 
             <div className="space-y-1.5">
               <Label>Title *</Label>
-              <Input
-                placeholder="e.g. Water heater repair on 3rd floor"
-                value={form.title}
-                onChange={(e) => setForm({ ...form, title: e.target.value })}
-                required
-              />
-              {errors.title && <p className="text-xs text-red-500">{errors.title}</p>}
+              <Input placeholder="e.g. Water heater repair on 3rd floor" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
+              {errors.title && <p className="text-xs text-rose-600">{errors.title}</p>}
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>Category</Label>
-                <select
-                  className="flex h-10 w-full rounded-xl border border-blue-200/50 dark:border-blue-800/30 bg-white/70 dark:bg-slate-800/50 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400/40"
-                  value={form.category}
-                  onChange={(e) => setForm({ ...form, category: e.target.value })}
-                >
-                  {['GENERAL', 'PLUMBING', 'ELECTRICAL', 'CARPENTRY', 'APPLIANCE', 'PAINTING', 'CLEANING', 'SECURITY', 'OTHER'].map(c => <option key={c} value={c}>{c}</option>)}
-                </select>
+                <NativeSelect value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
+                  {['GENERAL', 'PLUMBING', 'ELECTRICAL', 'CARPENTRY', 'APPLIANCE', 'PAINTING', 'CLEANING', 'SECURITY', 'OTHER'].map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </NativeSelect>
               </div>
-
               <div className="space-y-1.5">
                 <Label>Priority</Label>
-                <select
-                  className="flex h-10 w-full rounded-xl border border-blue-200/50 dark:border-blue-800/30 bg-white/70 dark:bg-slate-800/50 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400/40"
-                  value={form.priority}
-                  onChange={(e) => setForm({ ...form, priority: e.target.value })}
-                >
-                  {['LOW', 'MEDIUM', 'HIGH', 'URGENT'].map(p => <option key={p} value={p}>{p}</option>)}
-                </select>
+                <NativeSelect value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })}>
+                  {['LOW', 'MEDIUM', 'HIGH', 'URGENT'].map((p) => (
+                    <option key={p} value={p}>{p}</option>
+                  ))}
+                </NativeSelect>
               </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>Scheduled Date</Label>
+                <Input type="date" value={form.scheduledDate} onChange={(e) => setForm({ ...form, scheduledDate: e.target.value })} />
+              </div>
+              {hasStaff && (
+                <div className="space-y-1.5">
+                  <Label>Assign Staff</Label>
+                  <NativeSelect value={form.assignedStaffId} onChange={(e) => setForm({ ...form, assignedStaffId: e.target.value })}>
+                    <option value="">Unassigned</option>
+                    {(staffList || []).map((s) => <option key={s.id} value={s.id}>{s.firstName} {s.lastName}</option>)}
+                  </NativeSelect>
+                </div>
+              )}
             </div>
 
             <div className="space-y-1.5">
               <Label>Description *</Label>
-              <textarea
-                className="flex w-full rounded-xl border border-blue-200/50 dark:border-blue-800/30 bg-white/70 dark:bg-slate-800/50 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400/40"
-                rows={3}
-                placeholder="Describe what needs maintenance (min 10 characters)..."
-                value={form.description}
-                onChange={(e) => setForm({ ...form, description: e.target.value })}
-                required
-              />
-              {errors.description && <p className="text-xs text-red-500">{errors.description}</p>}
+              <Textarea placeholder="Describe what needs repair (min 10 characters)..." value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} required />
+              {errors.description && <p className="text-xs text-rose-600">{errors.description}</p>}
             </div>
+
+            {createMutation.error && Object.keys(errors).length === 0 && <FormAlert error={createMutation.error} />}
 
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
               <Button type="submit" disabled={createMutation.isPending}>
-                {createMutation.isPending ? 'Creating...' : 'Create Request'}
+                {createMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+                Create Request
               </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
 
-      {/* Detail Dialog */}
+      {/* Detail & Edit Dialog */}
       <Dialog open={detailOpen} onOpenChange={(v) => { setDetailOpen(v); if (!v) setSelectedId(null); }}>
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
-          <DialogHeader><DialogTitle>Maintenance Request Details</DialogTitle></DialogHeader>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{detailData?.title || 'Maintenance Request'}</DialogTitle>
+            {detailData && <DialogDescription>{detailData.building?.name} · {detailData.category}</DialogDescription>}
+          </DialogHeader>
           {detailLoading ? (
-            <div className="py-8 text-center text-slate-400">Loading details...</div>
+            <div className="py-10 text-center text-sm text-slate-400 flex items-center justify-center gap-2">
+              <Loader2 className="h-4 w-4 animate-spin" /> Loading...
+            </div>
           ) : detailData ? (
             <div className="space-y-5">
+              <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30 p-3.5">
+                <DetailField label="Priority" value={<StatusBadge status={detailData.priority} />} />
+                <DetailField label="Status" value={<StatusBadge status={detailData.status} />} />
+                <DetailField label="Scheduled" value={formatDate(detailData.scheduledDate)} />
+                <DetailField label="Completed" value={formatDate(detailData.completedAt)} />
+              </div>
+
               <div>
-                <p className="text-blue-700 dark:text-blue-300 font-semibold text-xs uppercase tracking-wider mb-3">Request Info</p>
-                <div className="grid grid-cols-2 gap-x-4 gap-y-2">
-                  <DetailField label="Title" value={detailData.title} />
-                  <DetailField label="Category" value={detailData.category} />
-                  <DetailField label="Priority" value={detailData.priority} />
-                  <DetailField label="Status" value={detailData.status} />
-                  <DetailField label="Building" value={detailData.building?.name} />
-                  <DetailField label="Scheduled Date" value={formatDate(detailData.scheduledDate)} />
+                <SectionTitle className="mb-1">Description</SectionTitle>
+                <p className="text-sm text-slate-700 dark:text-slate-300">{detailData.description}</p>
+              </div>
+
+              <div className="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-3">
+                <SectionTitle className="mb-1">Update Work Order</SectionTitle>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {hasStaff && (
+                    <div className="space-y-1">
+                      <Label className="text-xs">Assigned Staff</Label>
+                      <NativeSelect value={updateForm.assignedStaffId} onChange={(e) => setUpdateForm({ ...updateForm, assignedStaffId: e.target.value })}>
+                        <option value="">Unassigned</option>
+                        {(staffList || []).map((s) => <option key={s.id} value={s.id}>{s.firstName} {s.lastName}</option>)}
+                      </NativeSelect>
+                    </div>
+                  )}
+                  <div className="space-y-1">
+                    <Label className="text-xs">Scheduled Date</Label>
+                    <Input type="date" value={updateForm.scheduledDate} onChange={(e) => setUpdateForm({ ...updateForm, scheduledDate: e.target.value })} />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Cost (₹)</Label>
+                    <Input type="number" min="0" value={updateForm.cost} onChange={(e) => setUpdateForm({ ...updateForm, cost: e.target.value })} placeholder={detailData.cost ? String(detailData.cost) : '0'} />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Completion Notes</Label>
+                    <Input value={updateForm.notes} onChange={(e) => setUpdateForm({ ...updateForm, notes: e.target.value })} placeholder="Parts replaced..." />
+                  </div>
                 </div>
-              </div>
-              <div>
-                <p className="text-blue-700 dark:text-blue-300 font-semibold text-xs uppercase tracking-wider mb-3">Description</p>
-                <p className="text-sm text-slate-700 dark:text-slate-300">{detailData.description || '-'}</p>
-              </div>
-              <div>
-                <p className="text-blue-700 dark:text-blue-300 font-semibold text-xs uppercase tracking-wider mb-3">Assignment & Cost</p>
-                <div className="grid grid-cols-2 gap-x-4 gap-y-2">
-                  <DetailField label="Assigned Staff" value={detailData.assignedStaff ? `${detailData.assignedStaff.firstName} ${detailData.assignedStaff.lastName}` : null} />
-                  <DetailField label="Cost" value={detailData.cost ? formatCurrency(detailData.cost) : null} />
-                  <DetailField label="Completed Date" value={formatDate(detailData.completedAt)} />
+                <div className="flex flex-wrap gap-2 pt-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={updateMutation.isPending}
+                    onClick={() =>
+                      updateMutation.mutate({
+                        id: selectedId,
+                        ...(updateForm.assignedStaffId && { assignedStaffId: updateForm.assignedStaffId }),
+                        ...(updateForm.cost && { cost: Number(updateForm.cost) }),
+                        ...(updateForm.notes && { notes: updateForm.notes }),
+                        ...(updateForm.scheduledDate && { scheduledDate: new Date(updateForm.scheduledDate).toISOString() }),
+                      })
+                    }
+                  >
+                    Save Work Order
+                  </Button>
+                  {detailData.status === 'PENDING' && (
+                    <Button size="sm" disabled={updateMutation.isPending} onClick={() => updateMutation.mutate({ id: selectedId, status: 'IN_PROGRESS' })}>
+                      Start Work
+                    </Button>
+                  )}
+                  {detailData.status !== 'COMPLETED' && detailData.status !== 'CANCELLED' && (
+                    <Button
+                      size="sm"
+                      variant="success"
+                      disabled={updateMutation.isPending}
+                      onClick={() =>
+                        updateMutation.mutate({
+                          id: selectedId,
+                          status: 'COMPLETED',
+                          ...(updateForm.cost && { cost: Number(updateForm.cost) }),
+                          ...(updateForm.notes && { notes: updateForm.notes }),
+                        })
+                      }
+                    >
+                      Mark Completed
+                    </Button>
+                  )}
                 </div>
               </div>
             </div>

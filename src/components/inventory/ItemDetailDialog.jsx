@@ -6,8 +6,10 @@ import {
 import api from '@/lib/api';
 import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { formatCurrency, formatDate } from '@/lib/utils';
+import { toast } from '@/hooks/useToast';
 import {
   ATTACHMENT_KINDS, DetailField, ErrorText, NativeSelect, Pagination, SectionTitle, TabBar, CodeChip,
   useInvalidateInventory, formatDateTime, label, personName, roomLabel,
@@ -87,6 +89,7 @@ function HistoryTab({ itemId }) {
 function FilesTab({ item, readOnly }) {
   const inputRef = useRef(null);
   const [kind, setKind] = useState('IMAGE');
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const invalidate = useInvalidateInventory();
   const attachments = item.attachments || [];
 
@@ -97,11 +100,11 @@ function FilesTab({ item, readOnly }) {
       fd.append('kind', kind);
       return api.post(`/tenant/inventory/${item.id}/attachments`, fd, { headers: { 'Content-Type': 'multipart/form-data' } });
     },
-    onSuccess: invalidate,
+    onSuccess: () => { invalidate(); toast.success('Attachment uploaded'); },
   });
   const remove = useMutation({
     mutationFn: (attachmentId) => api.delete(`/tenant/inventory/${item.id}/attachments/${attachmentId}`),
-    onSuccess: invalidate,
+    onSuccess: () => { invalidate(); setDeleteTarget(null); toast.success('Attachment deleted'); },
   });
 
   return (
@@ -127,11 +130,11 @@ function FilesTab({ item, readOnly }) {
           {attachments.map((a) => {
             const isImg = a.mimeType?.startsWith('image/');
             return (
-              <div key={a.id} className="relative rounded-xl border border-blue-100/60 dark:border-blue-900/30 overflow-hidden group">
+              <div key={a.id} className="relative rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden group">
                 <a href={a.url} target="_blank" rel="noreferrer" className="block">
                   {isImg
                     ? <img src={a.url} alt={a.name} className="h-24 w-full object-cover" />
-                    : <div className="h-24 flex items-center justify-center bg-blue-50/60 dark:bg-slate-800/50"><FileText className="h-8 w-8 text-blue-500" /></div>}
+                    : <div className="h-24 flex items-center justify-center bg-slate-100 dark:bg-slate-800"><FileText className="h-8 w-8 text-primary" /></div>}
                   <div className="p-2">
                     <p className="text-xs font-medium text-slate-800 dark:text-white truncate">{a.name}</p>
                     <p className="text-[11px] text-slate-500">{label(a.kind)}</p>
@@ -140,8 +143,8 @@ function FilesTab({ item, readOnly }) {
                 {!readOnly && (
                   <button
                     type="button" aria-label="Delete attachment" disabled={remove.isPending}
-                    onClick={() => { if (window.confirm('Delete this attachment?')) remove.mutate(a.id); }}
-                    className="absolute top-1 right-1 rounded-lg bg-white/90 dark:bg-slate-900/90 p-1 text-red-500 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
+                    onClick={() => setDeleteTarget(a)}
+                    className="absolute top-1.5 right-1.5 rounded-lg bg-white/95 dark:bg-slate-900/95 p-1 text-rose-600 shadow-xs hover:bg-rose-50 transition-colors"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -151,6 +154,15 @@ function FilesTab({ item, readOnly }) {
           })}
         </div>
       )}
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onOpenChange={(o) => !o && setDeleteTarget(null)}
+        title="Delete attachment?"
+        description={`Remove "${deleteTarget?.name}" from this item?`}
+        confirmText="Delete"
+        loading={remove.isPending}
+        onConfirm={() => deleteTarget && remove.mutate(deleteTarget.id)}
+      />
     </div>
   );
 }

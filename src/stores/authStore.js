@@ -10,22 +10,36 @@ export const useAuthStore = create(
       loginAt: null,
       setAuth: ({ user, accessToken, refreshToken }) =>
         set({ user, accessToken, refreshToken, loginAt: Date.now() }),
-      setTokens: (accessToken, refreshToken) => set({ accessToken, refreshToken }),
+      setTokens: (accessToken, refreshToken) =>
+        set({ accessToken, refreshToken, loginAt: Date.now() }),
       updateUser: (patch) => set((s) => (s.user ? { user: { ...s.user, ...patch } } : s)),
       setEnabledFeatures: (enabledFeatures) =>
         set((s) => (s.user ? { user: { ...s.user, enabledFeatures } } : s)),
       logout: () => set({ user: null, accessToken: null, refreshToken: null, loginAt: null }),
-      // Check if session should expire (end of day or 12h max)
-      checkSession: () => {
-        const { loginAt, logout } = get();
-        if (!loginAt) return;
-        const hoursSinceLogin = (Date.now() - loginAt) / (1000 * 60 * 60);
-        if (hoursSinceLogin > 12) {
-          logout();
-          window.location.href = '/login';
-        }
-      },
+      // Keep user logged in until manual sign out (no time-based auto-logout)
+      checkSession: () => {},
     }),
     { name: 'ezehub-tenant-auth' }
   )
 );
+
+// Sync rotated tokens across browser tabs so one tab's refresh never invalidates another tab
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (e.key !== 'ezehub-tenant-auth' || !e.newValue) return;
+    try {
+      const parsed = JSON.parse(e.newValue);
+      const next = parsed?.state;
+      if (next) {
+        useAuthStore.setState({
+          user: next.user ?? null,
+          accessToken: next.accessToken ?? null,
+          refreshToken: next.refreshToken ?? null,
+          loginAt: next.loginAt ?? null,
+        });
+      }
+    } catch {
+      // Ignore malformed storage payload
+    }
+  });
+}

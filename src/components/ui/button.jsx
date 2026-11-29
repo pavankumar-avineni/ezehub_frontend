@@ -4,29 +4,34 @@ import { cva } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/50 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50',
+  'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg text-[13px] font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/50 focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-45 active:scale-[0.97]',
   {
     variants: {
       variant: {
-        default: 'bg-gradient-to-r from-blue-500 to-blue-600 text-white hover:from-blue-600 hover:to-blue-700 shadow-lg shadow-blue-500/20 hover:shadow-blue-500/30',
-        destructive: 'bg-gradient-to-r from-red-500 to-red-600 text-white hover:from-red-600 hover:to-red-700 shadow-lg shadow-red-500/20',
-        outline: 'border border-blue-200/60 dark:border-blue-800/40 bg-white/60 dark:bg-slate-800/60 backdrop-blur-sm hover:bg-blue-50/80 dark:hover:bg-blue-900/30 hover:border-blue-300 text-slate-700 dark:text-slate-300',
-        secondary: 'bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50',
-        ghost: 'hover:bg-blue-50/80 dark:hover:bg-blue-900/30 text-slate-600 dark:text-slate-400 hover:text-blue-700 dark:hover:text-blue-300',
-        link: 'text-blue-600 dark:text-blue-400 underline-offset-4 hover:underline',
+        default: 'bg-gradient-to-r from-[#C89B3C] via-[#DFBA5C] to-[#B8860B] text-zinc-950 font-semibold shadow-gold hover:brightness-105',
+        destructive: 'bg-rose-600 text-white shadow-xs hover:bg-rose-700 dark:bg-rose-600 dark:hover:bg-rose-500',
+        success: 'bg-emerald-600 text-white shadow-xs hover:bg-emerald-700',
+        outline: 'border border-zinc-200 dark:border-amber-500/20 bg-white dark:bg-white/[0.03] hover:bg-amber-500/5 dark:hover:bg-amber-500/10 text-zinc-800 dark:text-zinc-100 hover:border-amber-500/45 shadow-xs',
+        secondary: 'bg-zinc-900 text-amber-200 hover:bg-zinc-800 dark:bg-white/[0.08] dark:text-amber-200 dark:hover:bg-white/[0.14]',
+        ghost: 'hover:bg-amber-500/10 text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-amber-200',
+        link: 'text-amber-700 dark:text-amber-400 underline-offset-4 hover:underline',
       },
       size: {
-        default: 'h-10 px-4 py-2',
-        sm: 'h-9 rounded-lg px-3',
-        lg: 'h-11 rounded-xl px-8',
-        icon: 'h-10 w-10',
+        default: 'h-9 px-3.5 py-2',
+        xs: 'h-7 rounded-md px-2.5 text-xs',
+        sm: 'h-8 rounded-md px-3 text-xs',
+        lg: 'h-10 rounded-lg px-5 text-sm',
+        icon: 'h-8 w-8',
       },
     },
     defaultVariants: { variant: 'default', size: 'default' },
   }
 );
 
-export function Button({ className, variant, size, asChild = false, ...props }) {
+export const Button = React.forwardRef(({ className, variant, size, asChild = false, ...props }, ref) => {
   const Comp = asChild ? Slot : 'button';
-  return <Comp className={cn(buttonVariants({ variant, size, className }))} {...props} />;
-}
+  return <Comp ref={ref} className={cn(buttonVariants({ variant, size, className }))} {...props} />;
+});
+Button.displayName = 'Button';
+
+export { buttonVariants };

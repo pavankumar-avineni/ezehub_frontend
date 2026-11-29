@@ -1,15 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Camera, Trash2 } from 'lucide-react';
+import { Camera, Loader2, Trash2 } from 'lucide-react';
 import api from '@/lib/api';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
 import ChangePasswordForm from '@/components/shared/ChangePasswordForm';
 import { DetailField, ErrorText, Field, SectionTitle, formatDateTime } from '@/components/inventory/common';
+import { FormAlert } from '@/components/shared/FormAlert';
 import { fieldErrors } from '@/lib/errors';
 import { formatDate, getInitials } from '@/lib/utils';
 import { useAuthStore } from '@/stores/authStore';
+import { toast } from '@/hooks/useToast';
 
 const digits = (v, n) => v.replace(/\D/g, '').slice(0, n);
 const EMPTY = {
@@ -40,39 +44,58 @@ function diff(form, me) {
 
 export default function ProfilePage() {
   const queryClient = useQueryClient();
+  const userId = useAuthStore((s) => s.user?.id);
   const updateUser = useAuthStore((s) => s.updateUser);
   const fileRef = useRef(null);
   const [form, setForm] = useState(EMPTY);
   const [saved, setSaved] = useState(false);
 
   const { data: me, isLoading, error } = useQuery({
-    queryKey: ['me'],
+    queryKey: ['me', userId],
     queryFn: async () => (await api.get('/auth/me')).data.data,
+    enabled: !!userId,
+    staleTime: 5 * 60 * 1000,
   });
   useEffect(() => { if (me) setForm(fromMe(me)); }, [me]);
 
   const afterChange = (res) => {
     const m = res.data.data;
-    queryClient.setQueryData(['me'], m);
+    queryClient.setQueryData(['me', userId], m);
     updateUser({ firstName: m.firstName, lastName: m.lastName, avatar: m.avatar || null });
   };
 
   const save = useMutation({
     mutationFn: (body) => api.put('/auth/me', body),
-    onSuccess: (res) => { afterChange(res); setSaved(true); },
+    onSuccess: (res) => {
+      afterChange(res);
+      setSaved(true);
+      toast.success('Profile updated');
+    },
   });
   const upload = useMutation({
-    mutationFn: (file) => { const fd = new FormData(); fd.append('file', file); return api.post('/auth/me/avatar', fd, { headers: { 'Content-Type': 'multipart/form-data' } }); },
-    onSuccess: afterChange,
+    mutationFn: (file) => {
+      const fd = new FormData();
+      fd.append('file', file);
+      return api.post('/auth/me/avatar', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+    },
+    onSuccess: (res) => {
+      afterChange(res);
+      toast.success('Profile photo updated');
+    },
   });
-  const removePhoto = useMutation({ mutationFn: () => api.delete('/auth/me/avatar'), onSuccess: afterChange });
+  const removePhoto = useMutation({
+    mutationFn: () => api.delete('/auth/me/avatar'),
+    onSuccess: (res) => {
+      afterChange(res);
+      toast.success('Profile photo removed');
+    },
+  });
 
   const errs = fieldErrors(save.error);
   const changes = useMemo(() => (me ? diff(form, me) : {}), [form, me]);
   const dirty = Object.keys(changes).length > 0;
   const editable = new Set(me?.editableFields || []);
   const set = (k) => (e) => { setSaved(false); setForm((f) => ({ ...f, [k]: e.target.value })); };
-  const err = (k) => errs[k] && <p className="text-xs text-red-500">{errs[k]}</p>;
   const isPlatform = me?.scope === 'PLATFORM';
 
   const submit = (e) => {
@@ -81,104 +104,209 @@ export default function ProfilePage() {
     save.mutate(changes);
   };
 
-  if (isLoading) return <p className="py-12 text-center text-slate-400">Loading...</p>;
-  if (error) return <ErrorText error={error} />;
+  if (isLoading) {
+    return (
+      <div className="space-y-6">
+        <Skeleton className="h-12 w-64" />
+        <div className="grid gap-6 lg:grid-cols-3">
+          <Skeleton className="h-80 rounded-xl" />
+          <Skeleton className="h-96 lg:col-span-2 rounded-xl" />
+        </div>
+      </div>
+    );
+  }
+  if (error) return <FormAlert error={error} />;
   if (!me) return null;
 
   return (
     <div>
-      <PageHeader title="My Profile" description="Update your details and change your password" />
+      <PageHeader title="My Profile" description="Manage your personal information, avatar, and password security" />
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-1">
-          <div className="glass-card p-6 text-center space-y-4">
-            {me.avatar
-              ? <img src={me.avatar} alt="Profile" className="mx-auto h-28 w-28 rounded-full object-cover ring-4 ring-blue-400/20" />
-              : <div className="mx-auto flex h-28 w-28 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-blue-700 text-3xl font-bold text-white">{getInitials(me.firstName, me.lastName)}</div>}
-            <div>
-              <p className="text-lg font-semibold text-slate-800 dark:text-white">{me.firstName} {me.lastName}</p>
-              <p className="text-sm text-slate-500">{me.email}</p>
-              {me.role?.name && <span className="mt-2 inline-block rounded-lg bg-violet-500/10 px-2.5 py-0.5 text-xs font-semibold text-violet-600">{me.role.name}</span>}
-            </div>
-            <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) upload.mutate(f); e.target.value = ''; }} />
-            <div className="flex justify-center gap-2">
-              <Button variant="outline" size="sm" disabled={upload.isPending} onClick={() => fileRef.current?.click()}><Camera className="h-4 w-4" /> {upload.isPending ? 'Uploading...' : 'Change photo'}</Button>
-              {me.avatar && <Button variant="ghost" size="sm" disabled={removePhoto.isPending} onClick={() => removePhoto.mutate()}><Trash2 className="h-4 w-4 text-red-500" /> Remove</Button>}
-            </div>
-            <ErrorText error={upload.error || removePhoto.error} />
-          </div>
+          <Card>
+            <CardContent className="pt-6 text-center space-y-4">
+              {me.avatar ? (
+                <img src={me.avatar} alt="Profile" className="mx-auto h-24 w-24 rounded-full object-cover ring-4 ring-primary/15" />
+              ) : (
+                <div className="mx-auto flex h-24 w-24 items-center justify-center rounded-full bg-primary text-2xl font-bold text-white">
+                  {getInitials(me.firstName, me.lastName)}
+                </div>
+              )}
+              <div>
+                <p className="text-lg font-semibold text-slate-900 dark:text-white">{me.firstName} {me.lastName}</p>
+                <p className="text-sm text-slate-500 dark:text-slate-400">{me.email}</p>
+                {me.role?.name && (
+                  <span className="mt-2 inline-block rounded-md bg-indigo-50 dark:bg-indigo-500/15 px-2.5 py-0.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300">
+                    {me.role.name}
+                  </span>
+                )}
+              </div>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) upload.mutate(f);
+                  e.target.value = '';
+                }}
+              />
+              <div className="flex justify-center gap-2">
+                <Button variant="outline" size="sm" disabled={upload.isPending} onClick={() => fileRef.current?.click()}>
+                  {upload.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}
+                  {upload.isPending ? 'Uploading...' : 'Change photo'}
+                </Button>
+                {me.avatar && (
+                  <Button variant="ghost" size="sm" disabled={removePhoto.isPending} onClick={() => removePhoto.mutate()}>
+                    <Trash2 className="h-4 w-4 text-rose-500" /> Remove
+                  </Button>
+                )}
+              </div>
+              <ErrorText error={upload.error || removePhoto.error} />
+            </CardContent>
+          </Card>
 
-          <div className="glass-card p-6 space-y-3">
-            <SectionTitle>Account</SectionTitle>
-            <DetailField label="Sign-in email" value={me.email} />
-            {me.tenant?.name && <DetailField label="Business" value={me.tenant.name} />}
-            {isPlatform && (
-              <>
-                <DetailField label="Employee code" value={me.employeeCode} />
-                <DetailField label="Designation" value={me.designation} />
-                <DetailField label="Department" value={me.department} />
-                <DetailField label="Reports to" value={me.reportsTo ? `${me.reportsTo.name} (${me.reportsTo.employeeCode})` : null} />
-                <DetailField label="Joined" value={me.joiningDate ? formatDate(me.joiningDate) : null} />
-              </>
-            )}
-            <DetailField label="Last sign-in" value={me.lastLoginAt ? formatDateTime(me.lastLoginAt) : null} />
-            {isPlatform && <DetailField label="Password last changed" value={me.passwordChangedAt ? formatDateTime(me.passwordChangedAt) : null} />}
-            <p className="text-xs text-slate-500">Email, role and job details are managed by an administrator.</p>
-          </div>
+          <Card>
+            <CardHeader className="pb-3">
+              <SectionTitle className="mb-0">Account Metadata</SectionTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <DetailField label="Sign-in email" value={me.email} />
+              {me.tenant?.name && <DetailField label="Organization" value={me.tenant.name} />}
+              {isPlatform && (
+                <>
+                  <DetailField label="Employee code" value={me.employeeCode} />
+                  <DetailField label="Designation" value={me.designation} />
+                  <DetailField label="Department" value={me.department} />
+                  <DetailField label="Reports to" value={me.reportsTo ? `${me.reportsTo.name} (${me.reportsTo.employeeCode})` : null} />
+                  <DetailField label="Joined" value={me.joiningDate ? formatDate(me.joiningDate) : null} />
+                </>
+              )}
+              <DetailField label="Last sign-in" value={me.lastLoginAt ? formatDateTime(me.lastLoginAt) : null} />
+              {isPlatform && <DetailField label="Password last changed" value={me.passwordChangedAt ? formatDateTime(me.passwordChangedAt) : null} />}
+              <p className="text-xs text-slate-500 dark:text-slate-400 pt-1">
+                Email, role and job assignments are managed by an administrator.
+              </p>
+            </CardContent>
+          </Card>
         </div>
 
         <div className="space-y-6 lg:col-span-2">
-          <form onSubmit={submit} className="glass-card p-6 space-y-6">
-            <div>
-              <SectionTitle>Personal details</SectionTitle>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <Field label="First name *"><Input value={form.firstName} onChange={set('firstName')} required />{err('firstName')}</Field>
-                <Field label="Last name *"><Input value={form.lastName} onChange={set('lastName')} required />{err('lastName')}</Field>
-                {editable.has('phone') && <Field label="Phone (10 digits)"><Input inputMode="numeric" value={form.phone} onChange={(e) => { setSaved(false); setForm((f) => ({ ...f, phone: digits(e.target.value, 10) })); }} />{err('phone')}</Field>}
-                {editable.has('personalEmail') && <Field label="Personal email"><Input type="email" value={form.personalEmail} onChange={set('personalEmail')} />{err('personalEmail')}</Field>}
-                {editable.has('personalPhone') && <Field label="Personal phone (10 digits)"><Input inputMode="numeric" value={form.personalPhone} onChange={(e) => { setSaved(false); setForm((f) => ({ ...f, personalPhone: digits(e.target.value, 10) })); }} />{err('personalPhone')}</Field>}
-              </div>
-            </div>
-
-            {editable.has('address') && (
-              <div>
-                <SectionTitle>Address</SectionTitle>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <Field label="Address" className="sm:col-span-2"><Input value={form.address} onChange={set('address')} />{err('address')}</Field>
-                  <Field label="City"><Input value={form.city} onChange={set('city')} /></Field>
-                  <Field label="State"><Input value={form.state} onChange={set('state')} /></Field>
-                  <Field label="Pincode (6 digits)"><Input inputMode="numeric" value={form.pincode} onChange={(e) => { setSaved(false); setForm((f) => ({ ...f, pincode: digits(e.target.value, 6) })); }} />{err('pincode')}</Field>
+          <Card>
+            <CardHeader>
+              <CardTitle>Personal Details</CardTitle>
+              <CardDescription>Keep your profile details up to date.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={submit} className="space-y-6">
+                <div>
+                  <SectionTitle>Basic Information</SectionTitle>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <Field label="First name *" error={errs.firstName}>
+                      <Input value={form.firstName} onChange={set('firstName')} required />
+                    </Field>
+                    <Field label="Last name *" error={errs.lastName}>
+                      <Input value={form.lastName} onChange={set('lastName')} required />
+                    </Field>
+                    {editable.has('phone') && (
+                      <Field label="Phone (10 digits)" error={errs.phone}>
+                        <Input
+                          type="tel"
+                          inputMode="numeric"
+                          maxLength={10}
+                          value={form.phone}
+                          onChange={(e) => { setSaved(false); setForm((f) => ({ ...f, phone: digits(e.target.value, 10) })); }}
+                        />
+                      </Field>
+                    )}
+                    {editable.has('personalEmail') && (
+                      <Field label="Personal email" error={errs.personalEmail}>
+                        <Input type="email" value={form.personalEmail} onChange={set('personalEmail')} />
+                      </Field>
+                    )}
+                    {editable.has('personalPhone') && (
+                      <Field label="Personal phone (10 digits)" error={errs.personalPhone}>
+                        <Input
+                          type="tel"
+                          inputMode="numeric"
+                          maxLength={10}
+                          value={form.personalPhone}
+                          onChange={(e) => { setSaved(false); setForm((f) => ({ ...f, personalPhone: digits(e.target.value, 10) })); }}
+                        />
+                      </Field>
+                    )}
+                  </div>
                 </div>
-              </div>
-            )}
 
-            {editable.has('emergencyContact') && (
-              <div>
-                <SectionTitle>Emergency contact</SectionTitle>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                  <Field label="Name"><Input value={form.ecName} onChange={set('ecName')} /></Field>
-                  <Field label="Relation"><Input value={form.ecRelation} onChange={set('ecRelation')} /></Field>
-                  <Field label="Phone"><Input inputMode="numeric" value={form.ecPhone} onChange={(e) => { setSaved(false); setForm((f) => ({ ...f, ecPhone: digits(e.target.value, 10) })); }} /></Field>
+                {editable.has('address') && (
+                  <div>
+                    <SectionTitle>Address</SectionTitle>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <Field label="Street Address" className="sm:col-span-2" error={errs.address}>
+                        <Input value={form.address} onChange={set('address')} />
+                      </Field>
+                      <Field label="City"><Input value={form.city} onChange={set('city')} /></Field>
+                      <Field label="State"><Input value={form.state} onChange={set('state')} /></Field>
+                      <Field label="Pincode (6 digits)" error={errs.pincode}>
+                        <Input
+                          inputMode="numeric"
+                          maxLength={6}
+                          value={form.pincode}
+                          onChange={(e) => { setSaved(false); setForm((f) => ({ ...f, pincode: digits(e.target.value, 6) })); }}
+                        />
+                      </Field>
+                    </div>
+                  </div>
+                )}
+
+                {editable.has('emergencyContact') && (
+                  <div>
+                    <SectionTitle>Emergency Contact</SectionTitle>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                      <Field label="Name"><Input value={form.ecName} onChange={set('ecName')} /></Field>
+                      <Field label="Relation"><Input value={form.ecRelation} onChange={set('ecRelation')} /></Field>
+                      <Field label="Phone">
+                        <Input
+                          type="tel"
+                          inputMode="numeric"
+                          maxLength={10}
+                          value={form.ecPhone}
+                          onChange={(e) => { setSaved(false); setForm((f) => ({ ...f, ecPhone: digits(e.target.value, 10) })); }}
+                        />
+                      </Field>
+                    </div>
+                    {(errs['emergencyContact.phone'] || errs.emergencyContact) && (
+                      <p className="mt-1 text-xs font-medium text-rose-600">{errs['emergencyContact.phone'] || errs.emergencyContact}</p>
+                    )}
+                  </div>
+                )}
+
+                <ErrorText error={save.error && !Object.keys(errs).length ? save.error : null} />
+                {saved && !dirty && <FormAlert variant="success" message="Your profile changes have been saved." />}
+                <div className="flex flex-wrap gap-2">
+                  <Button type="submit" disabled={!dirty || save.isPending}>
+                    {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+                    {save.isPending ? 'Saving...' : 'Save changes'}
+                  </Button>
+                  <Button type="button" variant="outline" disabled={!dirty} onClick={() => setForm(fromMe(me))}>
+                    Reset
+                  </Button>
                 </div>
-                {(errs['emergencyContact.phone'] || errs.emergencyContact) && <p className="mt-1 text-xs text-red-500">{errs['emergencyContact.phone'] || errs.emergencyContact}</p>}
-              </div>
-            )}
+              </form>
+            </CardContent>
+          </Card>
 
-            <ErrorText error={save.error && !Object.keys(errs).length ? save.error : null} />
-            {saved && !dirty && <p className="rounded-xl bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-300">Profile saved.</p>}
-            <div className="flex gap-2">
-              <Button type="submit" disabled={!dirty || save.isPending}>{save.isPending ? 'Saving...' : 'Save changes'}</Button>
-              <Button type="button" variant="outline" disabled={!dirty} onClick={() => setForm(fromMe(me))}>Reset</Button>
-            </div>
-          </form>
-
-          <div id="password" className="glass-card p-6 space-y-4">
-            <div>
-              <SectionTitle className="mb-1">Change password</SectionTitle>
-              <p className="text-sm text-slate-500">Enter your current password, then choose a new one.</p>
-            </div>
-            <ChangePasswordForm />
-          </div>
+          <Card id="password">
+            <CardHeader>
+              <CardTitle>Password & Security</CardTitle>
+              <CardDescription>Update your password regularly to keep your account secure.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ChangePasswordForm />
+            </CardContent>
+          </Card>
         </div>
       </div>
     </div>
