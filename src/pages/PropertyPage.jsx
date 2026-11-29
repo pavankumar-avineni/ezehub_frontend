@@ -674,7 +674,7 @@ export default function PropertyPage() {
                             key={bed.id}
                             type="button"
                             onClick={() => setBedDetail({ ...bed, roomName: room.name })}
-                            className={`ezehub-floating-wave-box relative w-20 h-20 rounded-xl border p-2 flex flex-col items-center justify-center transition-all hover:-translate-y-0.5 hover:shadow-surface ${getBedClasses(bed)}`}
+                            className={`relative w-20 h-20 rounded-xl border p-2 flex flex-col items-center justify-center transition-all hover:-translate-y-0.5 hover:shadow-surface ${getBedClasses(bed)}`}
                           >
                             <span className="text-xs font-bold font-mono">{bed.label}</span>
                             {bed.resident ? (

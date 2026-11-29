@@ -218,16 +218,6 @@ export function DashboardLayout() {
 
   const renderNavContent = (isCollapsed = false) => (
     <div className="relative flex flex-col h-full overflow-hidden">
-      {/* Live always-on ambient wave & fade animation in sidebar background */}
-      <div aria-hidden="true" className="ezehub-sidebar-waves">
-        <div className="ezehub-wave-fade" />
-        <svg className="ezehub-wave-svg ezehub-wave-1" viewBox="0 0 240 600" preserveAspectRatio="none">
-          <path d="M0,120 C75,180 165,60 240,140 L240,600 L0,600 Z" />
-        </svg>
-        <svg className="ezehub-wave-svg ezehub-wave-2" viewBox="0 0 240 600" preserveAspectRatio="none">
-          <path d="M0,260 C90,200 150,340 240,260 L240,600 L0,600 Z" />
-        </svg>
-      </div>
 
       {/* Brand header */}
       <div className="relative z-10 flex h-14 items-center justify-between border-b border-white/[0.08] px-3.5 shrink-0">

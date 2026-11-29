@@ -105,9 +105,8 @@
       inset 0 1px 0 0 rgba(229, 193, 88, 0.12);
   }
 
-  /* Floating Wave Card Surface (applied to all Card / boxes across pages) */
-  .glass-card,
-  .ezehub-floating-wave-box {
+  /* Card surface (applied to all cards / boxes across pages) */
+  .glass-card {
     position: relative;
     isolation: isolate;
     overflow: hidden;
@@ -123,69 +122,12 @@
     transition: border-color 0.22s ease, box-shadow 0.22s ease, transform 0.22s ease;
   }
 
-  .glass-card::before,
-  .ezehub-floating-wave-box::before {
-    content: '';
-    position: absolute;
-    left: -40%;
-    right: -40%;
-    bottom: -18%;
-    height: 92%;
-    z-index: -1;
-    pointer-events: none;
-    background-repeat: repeat-x;
-    background-size: 420px 100%;
-    background-position: 0 100%;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 420 120' preserveAspectRatio='none'%3E%3Cpath d='M0,58 C75,92 145,22 210,56 C275,90 345,24 420,58 L420,120 L0,120 Z' fill='%23D4AF37' fill-opacity='0.14'/%3E%3C/svg%3E");
-    animation: ezehub-box-wave-1 11s ease-in-out infinite alternate;
-    will-change: transform;
-  }
-
-  .glass-card::after,
-  .ezehub-floating-wave-box::after {
-    content: '';
-    position: absolute;
-    left: -45%;
-    right: -45%;
-    bottom: -24%;
-    height: 84%;
-    z-index: -1;
-    pointer-events: none;
-    background-repeat: repeat-x;
-    background-size: 380px 100%;
-    background-position: 0 100%;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 380 120' preserveAspectRatio='none'%3E%3Cpath d='M0,66 C65,30 130,96 190,62 C250,28 315,92 380,66 L380,120 L0,120 Z' fill='%23B8860B' fill-opacity='0.09'/%3E%3C/svg%3E");
-    animation: ezehub-box-wave-2 15s ease-in-out infinite alternate;
-    will-change: transform;
-  }
-
-  .dark .glass-card,
-  .dark .ezehub-floating-wave-box {
+  .dark .glass-card {
     background: rgba(16, 16, 21, 0.84);
     border: 1px solid rgba(212, 175, 55, 0.16);
     box-shadow:
       inset 0 1px 0 0 rgba(255, 255, 255, 0.05),
       0 14px 34px -14px rgba(0, 0, 0, 0.78);
-  }
-
-  .dark .glass-card::before,
-  .dark .ezehub-floating-wave-box::before {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 420 120' preserveAspectRatio='none'%3E%3Cpath d='M0,58 C75,92 145,22 210,56 C275,90 345,24 420,58 L420,120 L0,120 Z' fill='%23D4AF37' fill-opacity='0.14'/%3E%3C/svg%3E");
-  }
-
-  .dark .glass-card::after,
-  .dark .ezehub-floating-wave-box::after {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 380 120' preserveAspectRatio='none'%3E%3Cpath d='M0,66 C65,30 130,96 190,62 C250,28 315,92 380,66 L380,120 L0,120 Z' fill='%23E8C967' fill-opacity='0.09'/%3E%3C/svg%3E");
-  }
-
-  @keyframes ezehub-box-wave-1 {
-    0% { transform: translate3d(-8%, 4%, 0); }
-    100% { transform: translate3d(8%, -4%, 0); }
-  }
-
-  @keyframes ezehub-box-wave-2 {
-    0% { transform: translate3d(8%, -3%, 0); }
-    100% { transform: translate3d(-8%, 4%, 0); }
   }
 
   /* Floating Slightly Dark Frosted Sidebar */
@@ -290,9 +232,6 @@
     .ezehub-aurora,
     .ezehub-orb,
     .ezehub-abstract-ring,
-    .ezehub-wave-fade,
-    .ezehub-wave-1,
-    .ezehub-wave-2,
     .ezehub-page-enter {
       animation: none !important;
       transition: none !important;
@@ -330,108 +269,6 @@
   @keyframes ezehub-ring-spin {
     from { transform: rotate(0deg); }
     to { transform: rotate(360deg); }
-  }
-
-  /* Nav Sidebar Live Always-On Wave & Fade Animation */
-  .ezehub-sidebar-waves {
-    pointer-events: none;
-    position: absolute;
-    inset: 0;
-    z-index: 0;
-    overflow: hidden;
-  }
-
-  .ezehub-wave-fade {
-    position: absolute;
-    inset: -20%;
-    background:
-      radial-gradient(120% 45% at 50% 15%, rgba(212, 175, 55, 0.11), transparent 65%),
-      radial-gradient(120% 45% at 50% 85%, rgba(212, 175, 55, 0.09), transparent 65%);
-    animation: ezehub-sidebar-breathe 8s ease-in-out infinite alternate;
-    will-change: transform, opacity;
-  }
-
-  .dark .ezehub-wave-fade {
-    background:
-      radial-gradient(120% 45% at 50% 15%, rgba(212, 175, 55, 0.14), transparent 65%),
-      radial-gradient(120% 45% at 50% 85%, rgba(212, 175, 55, 0.1), transparent 65%);
-  }
-
-  .ezehub-wave-svg {
-    position: absolute;
-    left: -25%;
-    width: 150%;
-    height: 100%;
-    bottom: 0;
-    will-change: transform;
-  }
-
-  .ezehub-wave-1 {
-    fill: rgba(212, 175, 55, 0.11);
-    animation: ezehub-wave-flow-1 9s ease-in-out infinite alternate;
-  }
-
-  .ezehub-wave-2 {
-    fill: rgba(232, 201, 103, 0.085);
-    animation: ezehub-wave-flow-2 13s ease-in-out infinite alternate;
-  }
-
-  .dark .ezehub-wave-1 {
-    fill: rgba(212, 175, 55, 0.12);
-  }
-
-  .dark .ezehub-wave-2 {
-    fill: rgba(232, 201, 103, 0.08);
-  }
-
-  /* Global Flowing Silk Waves Across All Pages */
-  .ezehub-page-waves {
-    position: absolute;
-    inset: 0;
-    overflow: hidden;
-    pointer-events: none;
-  }
-
-  .ezehub-global-wave {
-    position: absolute;
-    left: -15%;
-    width: 130%;
-    height: 75%;
-    bottom: -12%;
-    will-change: transform;
-  }
-
-  .ezehub-global-wave-1 {
-    fill: rgba(212, 175, 55, 0.055);
-    animation: ezehub-wave-flow-1 16s ease-in-out infinite alternate;
-  }
-
-  .ezehub-global-wave-2 {
-    fill: rgba(184, 134, 11, 0.04);
-    animation: ezehub-wave-flow-2 22s ease-in-out infinite alternate;
-  }
-
-  .dark .ezehub-global-wave-1 {
-    fill: rgba(212, 175, 55, 0.06);
-  }
-
-  .dark .ezehub-global-wave-2 {
-    fill: rgba(232, 201, 103, 0.04);
-  }
-
-  @keyframes ezehub-sidebar-breathe {
-    0% { opacity: 0.55; transform: translate3d(0, -4%, 0) scale(1); }
-    100% { opacity: 1; transform: translate3d(0, 4%, 0) scale(1.06); }
-  }
-
-  @keyframes ezehub-wave-flow-1 {
-    0% { transform: translate3d(-6%, 4%, 0) skewY(-2deg); }
-    100% { transform: translate3d(6%, -4%, 0) skewY(2deg); }
-  }
-
-  @keyframes ezehub-wave-flow-2 {
-    0% { transform: translate3d(6%, -3%, 0) skewY(2deg); }
-    100% { transform: translate3d(-6%, 5%, 0) skewY(-2deg); }
   }
 
   /* Lightweight Custom Cursor & Trailing Ring */

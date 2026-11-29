@@ -239,7 +239,7 @@ export default function BedMapPage() {
               </div>
               <div className="grid gap-3 md:grid-cols-2">
                 {floor.rooms.map((room) => (
-                  <div key={room.id} className="ezehub-floating-wave-box rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30 p-3.5">
+                  <div key={room.id} className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30 p-3.5">
                     <div className="flex items-center justify-between mb-2.5">
                       <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                         {room.name} <span className="text-slate-400 font-normal">({room.number})</span>
@@ -252,7 +252,7 @@ export default function BedMapPage() {
                           key={bed.id}
                           type="button"
                           onClick={() => { setSelectedBed(bed); setAssignResident(''); setTargetBedId(''); }}
-                          className={`ezehub-floating-wave-box relative w-20 h-20 rounded-xl border p-1.5 flex flex-col items-center justify-center transition-all hover:shadow-surface ${getBedClasses(bed)}`}
+                          className={`relative w-20 h-20 rounded-xl border p-1.5 flex flex-col items-center justify-center transition-all hover:shadow-surface ${getBedClasses(bed)}`}
                         >
                           <span className="text-xs font-bold">{bed.label}</span>
                           {bed.resident ? (

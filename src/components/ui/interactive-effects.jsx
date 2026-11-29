@@ -307,15 +307,6 @@ export function LiveAtmosphere() {
         {/* Aurora wash */}
         <div className="ezehub-aurora" />
 
-        {/* Flowing Silk Waves across all pages */}
-        <div className="ezehub-page-waves">
-          <svg className="ezehub-global-wave ezehub-global-wave-1" viewBox="0 0 1440 600" preserveAspectRatio="none">
-            <path d="M0,180 C320,300 640,60 960,210 C1180,310 1320,160 1440,220 L1440,600 L0,600 Z" />
-          </svg>
-          <svg className="ezehub-global-wave ezehub-global-wave-2" viewBox="0 0 1440 600" preserveAspectRatio="none">
-            <path d="M0,320 C280,190 620,420 980,260 C1180,170 1340,280 1440,240 L1440,600 L0,600 Z" />
-          </svg>
-        </div>
 
         {/* Live galaxy particle & constellation canvas */}
         <LiveParticles />

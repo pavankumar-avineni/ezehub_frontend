@@ -111,7 +111,7 @@ export function SpotlightCard({
             }
           : undefined
       }
-      className={cn('ezehub-floating-wave-box relative overflow-hidden', className)}
+      className={cn('relative overflow-hidden', className)}
       {...props}
     >
       <div
