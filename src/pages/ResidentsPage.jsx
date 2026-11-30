@@ -1,4 +1,4 @@
-import { useMemo, useState, useRef } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Plus, LogOut, Pencil, ArrowRightLeft, Upload, Users,
@@ -46,6 +46,34 @@ const initialForm = {
 const AVATAR_TONES = [
   'bg-zinc-900 dark:bg-zinc-100 dark:text-zinc-950', 'bg-amber-700', 'bg-zinc-800', 'bg-stone-800',
 ];
+/** Newest image document that looks like a profile photo (older check-ins stored the photo as a document). */
+function photoFromDocs(docs) {
+  const images = (docs || []).filter((d) => (d.mimeType || '').startsWith('image/') || d.type === 'IMAGE');
+  return images.find((d) => /photo|profile|selfie|picture/i.test(d.name || ''))?.url || '';
+}
+
+/** Resident photo, or coloured initials when there is no photo or it fails to load. */
+function ResidentAvatar({ resident, fallbackUrl, size = 'w-14 h-14', text = 'text-base', className = '' }) {
+  const [broken, setBroken] = useState(false);
+  const photo = resident.profilePhoto || fallbackUrl || '';
+  useEffect(() => { setBroken(false); }, [photo]);
+  if (photo && !broken) {
+    return (
+      <img
+        src={photo}
+        alt={`${resident.firstName} ${resident.lastName}`}
+        onError={() => setBroken(true)}
+        className={`${size} rounded-full object-cover shrink-0 ring-2 ring-amber-500/30 shadow-xs ${className}`}
+      />
+    );
+  }
+  return (
+    <div className={`${size} rounded-full flex items-center justify-center shrink-0 text-white font-semibold shadow-xs ${text} ${avatarTone(resident.firstName + resident.lastName)} ${className}`}>
+      {getInitials(resident.firstName, resident.lastName)}
+    </div>
+  );
+}
+
 const avatarTone = (name) => AVATAR_TONES[(name || '').split('').reduce((a, c) => a + c.charCodeAt(0), 0) % AVATAR_TONES.length];
 
 const ID_PROOF_PLACEHOLDERS = {
@@ -74,6 +102,23 @@ export default function ResidentsPage() {
   const canDelete = usePermission('residents:delete');
   const canBedsManage = usePermission('beds:manage');
   const canDocs = usePermission('documents:manage');
+
+  // Photos saved as documents by older check-ins. One request, mapped by resident (newest first).
+  const { data: photoDocs } = useQuery({
+    queryKey: ['resident-photo-docs'],
+    queryFn: async () => (await api.get('/tenant/documents', { params: { limit: 100 } })).data.data,
+    enabled: hasDocuments && canDocs,
+    staleTime: 60000,
+  });
+  const photoByResident = useMemo(() => {
+    const map = {};
+    (photoDocs || []).forEach((d) => {
+      if (!d.residentId || map[d.residentId]) return;
+      const url = photoFromDocs([d]);
+      if (url) map[d.residentId] = url;
+    });
+    return map;
+  }, [photoDocs]);
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ACTIVE');
@@ -163,20 +208,30 @@ export default function ResidentsPage() {
   const uploadResidentFiles = async (residentId) => {
     const hasPendingFiles = Boolean(photoFile) || proofFiles.length > 0;
     if (!hasPendingFiles || !residentId) return;
-    if (!hasDocuments || !canDocs) {
-      toast.info('Profile saved; document upload skipped', 'Enable the Documents module to store resident photos and ID proofs.');
-      return;
-    }
     const uploads = [];
+    // The profile photo belongs to the resident record itself (no Documents add-on needed).
     if (photoFile) {
       const pfd = new FormData();
       pfd.append('file', photoFile);
-      pfd.append('name', `Profile Photo - ${form.firstName} ${form.lastName}`);
-      pfd.append('entityType', 'RESIDENT');
-      pfd.append('residentId', residentId);
-      uploads.push(api.post('/tenant/documents/upload', pfd, { headers: { 'Content-Type': 'multipart/form-data' } }));
+      uploads.push(
+        api.post(`/tenant/residents/${residentId}/photo`, pfd, { headers: { 'Content-Type': 'multipart/form-data' } })
+          .catch((err) => {
+            // Older backend without the photo endpoint: keep the photo as a "Profile Photo" document.
+            if (err.response?.status !== 404 || !hasDocuments || !canDocs) throw err;
+            const dfd = new FormData();
+            dfd.append('file', photoFile);
+            dfd.append('name', `Profile Photo - ${form.firstName} ${form.lastName}`);
+            dfd.append('entityType', 'RESIDENT');
+            dfd.append('residentId', residentId);
+            return api.post('/tenant/documents/upload', dfd, { headers: { 'Content-Type': 'multipart/form-data' } });
+          })
+      );
     }
-    proofFiles.forEach((file) => {
+    // ID proofs are stored as documents, which need the Documents add-on.
+    if (proofFiles.length > 0 && (!hasDocuments || !canDocs)) {
+      toast.info('Profile saved; ID proof upload skipped', 'Enable the Documents module to store ID proofs.');
+    }
+    (hasDocuments && canDocs ? proofFiles : []).forEach((file) => {
       const fd = new FormData();
       fd.append('file', file);
       fd.append('name', `${form.idProofType || 'ID Proof'} - ${form.firstName} ${form.lastName}`);
@@ -185,6 +240,8 @@ export default function ResidentsPage() {
       uploads.push(api.post('/tenant/documents/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } }));
     });
     const results = await Promise.allSettled(uploads);
+    queryClient.invalidateQueries({ queryKey: ['resident-photo-docs'] });
+    queryClient.invalidateQueries({ queryKey: ['resident-detail'] });
     const failed = results.filter((r) => r.status === 'rejected').length;
     if (failed > 0) {
       toast.warning('Resident saved, but some files failed to upload', `${failed} of ${uploads.length} upload(s) did not complete.`);
@@ -509,17 +566,7 @@ export default function ResidentsPage() {
                   </button>
                 )}
 
-                {r.profilePhoto ? (
-                  <img
-                    src={r.profilePhoto}
-                    alt={`${r.firstName} ${r.lastName}`}
-                    className="w-14 h-14 rounded-full object-cover mb-3 ring-2 ring-amber-500/30 shadow-xs"
-                  />
-                ) : (
-                  <div className={`w-14 h-14 rounded-full flex items-center justify-center mb-3 text-white font-semibold text-base shadow-xs ${avatarTone(r.firstName + r.lastName)}`}>
-                    {getInitials(r.firstName, r.lastName)}
-                  </div>
-                )}
+                <ResidentAvatar resident={r} fallbackUrl={photoByResident[r.id]} size="w-14 h-14" className="mb-3" />
 
                 <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-50 truncate max-w-full">
                   {r.firstName} {r.lastName}
@@ -912,9 +959,7 @@ export default function ResidentsPage() {
               {/* Top Profile Summary Banner */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30 p-4">
                 <div className="flex items-center gap-3.5 min-w-0">
-                  <div className={`w-12 h-12 rounded-full flex items-center justify-center text-white font-bold shrink-0 ${avatarTone(detailData.firstName + detailData.lastName)}`}>
-                    {getInitials(detailData.firstName, detailData.lastName)}
-                  </div>
+                  <ResidentAvatar resident={detailData} fallbackUrl={photoFromDocs(detailData.documents) || photoByResident[detailData.id]} size="w-12 h-12" text="text-base" />
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <h3 className="font-semibold text-base text-slate-900 dark:text-white truncate">
