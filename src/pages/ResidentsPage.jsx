@@ -26,6 +26,10 @@ import { CardGridSkeleton, TableSkeleton } from '@/components/ui/skeleton';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { SpotlightCard } from '@/components/ui/react-bits';
 import { DetailField, SectionTitle } from '@/components/inventory/common';
+import { usePagination } from '@/hooks/usePagination';
+import { usePagedQuery } from '@/hooks/usePagedQuery';
+import { useAllPages } from '@/hooks/useAllPages';
+import { sameId, toId } from '@/lib/ids';
 import { formatDate, formatCurrency, getInitials } from '@/lib/utils';
 import { errorMessage, fieldErrors } from '@/lib/errors';
 import { useFeature, usePermission } from '@/hooks/useFeature';
@@ -120,11 +124,9 @@ export default function ResidentsPage() {
     return map;
   }, [photoDocs]);
 
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('ACTIVE');
-  const [buildingFilter, setBuildingFilter] = useState('');
+  // Grid and table views share this one paginated query.
+  const pg = usePagination({ filters: { search: '', status: 'ACTIVE', buildingId: '' }, limit: 20 });
   const [viewMode, setViewMode] = useState('grid');
-  const [page, setPage] = useState(1);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editId, setEditId] = useState(null);
@@ -146,33 +148,23 @@ export default function ResidentsPage() {
   const docUploadRef = useRef(null);
   const queryClient = useQueryClient();
 
-  const { data: buildings } = useQuery({
-    queryKey: ['buildings-list'],
-    queryFn: async () => (await api.get('/tenant/buildings', { params: { limit: 100 } })).data.data,
+  const { data: buildings = [] } = useAllPages('buildings-list', '/tenant/buildings');
+
+  const {
+    rows: residents, pagination, isLoading, isFetching, error,
+  } = usePagedQuery(pg, {
+    key: 'residents',
+    url: '/tenant/residents',
+    // The UI-only "ALL" status must not reach the API.
+    mapParams: (p) => { const { status, ...rest } = p; return status === 'ALL' ? rest : p; },
   });
 
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['residents', search, statusFilter, buildingFilter, page],
-    queryFn: async () =>
-      (await api.get('/tenant/residents', {
-        params: {
-          page,
-          limit: 24,
-          ...(search && { search }),
-          ...(statusFilter !== 'ALL' && { status: statusFilter }),
-          ...(buildingFilter && { buildingId: buildingFilter }),
-        },
-      })).data,
-  });
-
-  const { data: availableBeds } = useQuery({
-    queryKey: ['available-beds'],
-    queryFn: async () => (await api.get('/tenant/beds', { params: { status: 'AVAILABLE', limit: 200 } })).data.data,
-    enabled: formOpen || detailOpen,
-  });
+  const { data: availableBeds = [] } = useAllPages(
+    'available-beds', '/tenant/beds', { status: 'AVAILABLE' }, { enabled: formOpen || detailOpen },
+  );
 
   const sortedAvailableBeds = useMemo(() => {
-    return [...(availableBeds || [])].sort((a, b) => {
+    return [...availableBeds].sort((a, b) => {
       const fa = Number(a.room?.floor?.number ?? 0);
       const fb = Number(b.room?.floor?.number ?? 0);
       if (fa !== fb) return fa - fb;
@@ -192,7 +184,7 @@ export default function ResidentsPage() {
   const { data: detailData, isLoading: detailLoading } = useQuery({
     queryKey: ['resident-detail', selectedId],
     queryFn: async () => (await api.get(`/tenant/residents/${selectedId}`)).data.data,
-    enabled: !!selectedId,
+    enabled: toId(selectedId) !== null,
   });
 
   const invalidateAll = () => {
@@ -222,7 +214,7 @@ export default function ResidentsPage() {
             dfd.append('file', photoFile);
             dfd.append('name', `Profile Photo - ${form.firstName} ${form.lastName}`);
             dfd.append('entityType', 'RESIDENT');
-            dfd.append('residentId', residentId);
+            dfd.append('residentId', String(residentId));
             return api.post('/tenant/documents/upload', dfd, { headers: { 'Content-Type': 'multipart/form-data' } });
           })
       );
@@ -236,7 +228,7 @@ export default function ResidentsPage() {
       fd.append('file', file);
       fd.append('name', `${form.idProofType || 'ID Proof'} - ${form.firstName} ${form.lastName}`);
       fd.append('entityType', 'RESIDENT');
-      fd.append('residentId', residentId);
+      fd.append('residentId', String(residentId));
       uploads.push(api.post('/tenant/documents/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } }));
     });
     const results = await Promise.allSettled(uploads);
@@ -306,7 +298,7 @@ export default function ResidentsPage() {
   });
 
   const transferMutation = useMutation({
-    mutationFn: ({ id, toBedId }) => api.post(`/tenant/residents/${id}/transfer`, { toBedId }),
+    mutationFn: ({ id, toBedId }) => api.post(`/tenant/residents/${id}/transfer`, { toBedId: toId(toBedId) }),
     onSuccess: () => {
       invalidateAll();
       setTransferBedId('');
@@ -325,7 +317,7 @@ export default function ResidentsPage() {
       invalidateAll();
       setCheckoutTarget(null);
       setCheckoutNotes('');
-      if (selectedId === checkoutTarget?.id) setDetailOpen(false);
+      if (sameId(selectedId, checkoutTarget?.id)) setDetailOpen(false);
       toast.success('Resident checked out');
     },
     onError: (err) => toast.error('Checkout failed', errorMessage(err)),
@@ -348,7 +340,7 @@ export default function ResidentsPage() {
       fd.append('file', file);
       fd.append('name', file.name);
       fd.append('entityType', 'RESIDENT');
-      fd.append('residentId', residentId);
+      fd.append('residentId', String(residentId));
       return api.post('/tenant/documents/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
     },
     onSuccess: () => {
@@ -379,7 +371,7 @@ export default function ResidentsPage() {
     setHasVehicle(vehicleEnabled);
     setForm({
       ...initialForm,
-      bedId: r.bedId || '',
+      bedId: r.bedId ? String(r.bedId) : '',
       firstName: r.firstName || '',
       lastName: r.lastName || '',
       email: r.email || '',
@@ -424,7 +416,7 @@ export default function ResidentsPage() {
       advanceRent: parseFloat(form.advanceRent) || 0,
     };
 
-    if (!editId && form.bedId) payload.bedId = form.bedId;
+    if (!editId && toId(form.bedId) !== null) payload.bedId = toId(form.bedId);
     if (form.email.trim()) payload.email = form.email.trim();
     if (form.dateOfBirth) payload.dateOfBirth = new Date(form.dateOfBirth).toISOString();
     if (form.bloodGroup) payload.bloodGroup = form.bloodGroup;
@@ -454,14 +446,12 @@ export default function ResidentsPage() {
     }
 
     if (editId) {
-      updateMutation.mutate({ id: editId, payload, bedId: form.bedId });
+      updateMutation.mutate({ id: editId, payload, bedId: toId(form.bedId) });
     } else {
       createMutation.mutate(payload);
     }
   };
 
-  const residents = data?.data || [];
-  const pagination = data?.pagination;
   const activeMutation = editId ? updateMutation : createMutation;
 
   return (
@@ -479,27 +469,27 @@ export default function ResidentsPage() {
       />
 
       <DataToolbar
-        search={search}
-        onSearchChange={(v) => { setSearch(v); setPage(1); }}
+        search={pg.values.search}
+        onSearchChange={(v) => pg.setFilter('search', v)}
         searchPlaceholder="Search name, phone, or email..."
         filters={
           <>
-            <Tabs value={statusFilter} onValueChange={(v) => { setStatusFilter(v); setPage(1); }}>
+            <Tabs value={pg.values.status} onValueChange={(v) => pg.setFilter('status', v)}>
               <TabsList>
                 <TabsTrigger value="ACTIVE">Active</TabsTrigger>
                 <TabsTrigger value="CHECKED_OUT">Checked Out</TabsTrigger>
                 <TabsTrigger value="ALL">All</TabsTrigger>
               </TabsList>
             </Tabs>
-            {(buildings || []).length > 1 && (
+            {buildings.length > 1 && (
               <NativeSelect
-                value={buildingFilter}
-                onChange={(e) => { setBuildingFilter(e.target.value); setPage(1); }}
+                value={pg.values.buildingId}
+                onChange={(e) => pg.setFilter('buildingId', e.target.value)}
                 className="w-44"
                 aria-label="Filter by building"
               >
                 <option value="">All Buildings</option>
-                {(buildings || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                {buildings.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
               </NativeSelect>
             )}
           </>
@@ -536,9 +526,9 @@ export default function ResidentsPage() {
         <EmptyState
           icon={Users}
           title="No residents found"
-          description={search ? 'Try adjusting your search or building filter.' : 'Check in your first resident to get started.'}
+          description={pg.filters.search ? 'Try adjusting your search or building filter.' : 'Check in your first resident to get started.'}
           action={
-            canCreate && !search && (
+            canCreate && !pg.filters.search && (
               <Button onClick={openCreate}>
                 <Plus className="h-4 w-4" /> Check In Resident
               </Button>
@@ -546,7 +536,7 @@ export default function ResidentsPage() {
           }
         />
       ) : viewMode === 'grid' ? (
-        <Card className="overflow-hidden">
+        <Card className={`overflow-hidden ${isFetching ? 'opacity-70' : ''}`}>
           <div className="p-4 sm:p-5 grid gap-4 grid-cols-1 xs:grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
             {residents.map((r) => (
               <SpotlightCard
@@ -583,10 +573,10 @@ export default function ResidentsPage() {
               </SpotlightCard>
             ))}
           </div>
-          <Pagination pagination={pagination} onPage={setPage} />
+          <Pagination pg={pg} pagination={pagination} loading={isFetching} />
         </Card>
       ) : (
-        <Card className="overflow-hidden">
+        <Card className={`overflow-hidden ${isFetching ? 'opacity-70' : ''}`}>
           <Table>
             <TableHeader>
               <TableRow>
@@ -629,7 +619,7 @@ export default function ResidentsPage() {
               ))}
             </TableBody>
           </Table>
-          <Pagination pagination={pagination} onPage={setPage} />
+          <Pagination pg={pg} pagination={pagination} loading={isFetching} />
         </Card>
       )}
 
@@ -650,7 +640,7 @@ export default function ResidentsPage() {
                   value={form.bedId}
                   onChange={(e) => {
                     const bid = e.target.value;
-                    const chosenBed = sortedAvailableBeds.find((b) => b.id === bid);
+                    const chosenBed = sortedAvailableBeds.find((b) => sameId(b.id, bid));
                     setForm((prev) => ({
                       ...prev,
                       bedId: bid,
@@ -1018,7 +1008,7 @@ export default function ResidentsPage() {
                         <Button
                           size="sm"
                           variant="outline"
-                          disabled={!transferBedId || transferMutation.isPending}
+                          disabled={toId(transferBedId) === null || transferMutation.isPending}
                           onClick={() => transferMutation.mutate({ id: detailData.id, toBedId: transferBedId })}
                         >
                           {transferMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRightLeft className="h-4 w-4" />}

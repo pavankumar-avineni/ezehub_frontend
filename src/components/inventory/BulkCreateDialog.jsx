@@ -9,7 +9,7 @@ import {
   CONDITIONS, Field, NativeSelect, ErrorText, TabBar, cleanPayload, useBuildings, useRooms,
   useInventoryCategories, useInvalidateInventory, roomLabel,
 } from './common';
-import { ItemFormFields, NUMBER_FIELDS, INT_FIELDS } from './ItemFormDialog';
+import { ItemFormFields, NUMBER_FIELDS, INT_FIELDS, ID_FIELDS } from './ItemFormDialog';
 
 const TEMPLATE = {
   buildingId: '', roomId: '', status: '', name: '', category: '', uniqueCode: '', serialNumber: '', brand: '', model: '',
@@ -47,12 +47,12 @@ export default function BulkCreateDialog({ open, onOpenChange }) {
   const submit = (e) => {
     e.preventDefault();
     if (mode === 'template') {
-      const t = cleanPayload(template, { numberFields: NUMBER_FIELDS, intFields: INT_FIELDS });
+      const t = cleanPayload(template, { numberFields: NUMBER_FIELDS, intFields: INT_FIELDS, idFields: ID_FIELDS });
       if (Number(quantity) > 1) delete t.uniqueCode;
       mutation.mutate({ template: t, quantity: Number(quantity) });
     } else {
       const items = rows.map((r) => ({
-        ...cleanPayload({ ...r, buildingId: shared.buildingId, roomId: shared.roomId }, { numberFields: ['purchasePrice'] }),
+        ...cleanPayload({ ...r, buildingId: shared.buildingId, roomId: shared.roomId }, { numberFields: ['purchasePrice'], idFields: ID_FIELDS }),
       }));
       mutation.mutate({ items });
     }

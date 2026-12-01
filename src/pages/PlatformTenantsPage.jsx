@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, Search, Pause, Play, Trash2, UserCog } from 'lucide-react';
 import api from '@/lib/api';
 import { PageHeader } from '@/components/shared/PageHeader';
@@ -15,7 +15,12 @@ import { toast } from '@/hooks/useToast';
 import { formatINR } from '@/lib/features';
 import { useCan } from '@/hooks/useFeature';
 import { PERM } from '@/lib/permissions';
-import { ErrorText, Pagination } from '@/components/inventory/common';
+import { ErrorText } from '@/components/inventory/common';
+import { Pagination } from '@/components/shared/Pagination';
+import { usePagination } from '@/hooks/usePagination';
+import { usePagedQuery } from '@/hooks/usePagedQuery';
+import { cn } from '@/lib/utils';
+import { toId } from '@/lib/ids';
 import { RateBadge, TrialText } from '@/components/billing/shared';
 import CreateTenantDialog from '@/components/billing/CreateTenantDialog';
 import AssignManagerDialog from '@/components/team/AssignManagerDialog';
@@ -25,51 +30,26 @@ import { PersonLink } from '@/components/team/OwnerCard';
 export default function PlatformTenantsPage() {
   const navigate = useNavigate();
   const { can } = useCan();
-  const [sp, setSp] = useSearchParams();
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
+  const pg = usePagination({ filters: { search: '', accountManagerId: '', createdById: '', unassigned: '' } });
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState(() => new Set());
   const [assignOpen, setAssignOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const queryClient = useQueryClient();
-
-  const accountManagerId = sp.get('accountManagerId') || '';
-  const createdById = sp.get('createdById') || '';
-  const unassigned = sp.get('unassigned') === 'true';
+  const { accountManagerId, createdById } = pg.filters;
+  const unassigned = pg.filters.unassigned === 'true';
+  // "unassigned only" and a specific manager cannot both apply
   const setFilter = (key, value) => {
-    const next = new URLSearchParams(sp);
-    if (value) next.set(key, value); else next.delete(key);
-    // "unassigned only" and a specific manager cannot both apply
-    if (key === 'unassigned' && value) next.delete('accountManagerId');
-    if (key === 'accountManagerId' && value) next.delete('unassigned');
-    setSp(next, { replace: true });
-    setPage(1);
+    if (key === 'unassigned' && value) pg.setFilters({ unassigned: value, accountManagerId: '' });
+    else if (key === 'accountManagerId' && value) pg.setFilters({ accountManagerId: value, unassigned: '' });
+    else pg.setFilter(key, value);
   };
-
-  useEffect(() => {
-    const t = setTimeout(() => { setSearch(searchInput.trim()); setPage(1); }, 350);
-    return () => clearTimeout(t);
-  }, [searchInput]);
 
   // The API already limits the list for employees without platform:tenants:view_all.
   const canViewAll = can(PERM.VIEW_ALL_TENANTS);
-  const params = {
-    page, limit: 20,
-    ...(search && { search }),
-    ...(accountManagerId && { accountManagerId }),
-    ...(createdById && { createdById }),
-    ...(unassigned && { unassigned: true }),
-  };
+  const { rows: tenants, pagination, isLoading, isFetching, error } = usePagedQuery(pg, { key: 'tenants', url: '/platform/tenants' });
 
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['tenants', params],
-    queryFn: async () => (await api.get('/platform/tenants', { params })).data,
-  });
-
-  useEffect(() => { setSelected(new Set()); }, [search, accountManagerId, createdById, unassigned, page]);
-
+  useEffect(() => { setSelected(new Set()); }, [pg.filters, pg.page, pg.limit]);
   const actionMutation = useMutation({
     mutationFn: ({ id, action }) => api.post(`/platform/tenants/${id}/${action}`),
     onSuccess: (_, vars) => {
@@ -86,7 +66,6 @@ export default function PlatformTenantsPage() {
     },
   });
 
-  const tenants = data?.data || [];
   const canBulk = can(PERM.ASSIGN_TENANTS) && canViewAll;
   const allSelected = tenants.length > 0 && tenants.every((t) => selected.has(t.id));
   const toggle = (id) => setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
@@ -104,12 +83,12 @@ export default function PlatformTenantsPage() {
       <div className="mb-4 flex flex-wrap items-start gap-3">
         <div className="relative min-w-[16rem] max-w-sm flex-1">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <Input className="pl-9" placeholder="Search tenants..." value={searchInput} onChange={(e) => setSearchInput(e.target.value)} />
+          <Input className="pl-9" placeholder="Search tenants..." value={pg.values.search} onChange={(e) => pg.setFilter('search', e.target.value)} />
         </div>
         {canViewAll && (
           <>
-            <div className="w-64"><EmployeeSelect value={accountManagerId} onChange={(v) => setFilter('accountManagerId', v)} emptyLabel="Any account manager" activeOnly={false} /></div>
-            <div className="w-64"><EmployeeSelect value={createdById} onChange={(v) => setFilter('createdById', v)} emptyLabel="Created by anyone" activeOnly={false} /></div>
+            <div className="w-64"><EmployeeSelect value={accountManagerId} onChange={(v) => setFilter('accountManagerId', toId(v) ? String(toId(v)) : '')} emptyLabel="Any account manager" activeOnly={false} /></div>
+            <div className="w-64"><EmployeeSelect value={createdById} onChange={(v) => setFilter('createdById', toId(v) ? String(toId(v)) : '')} emptyLabel="Created by anyone" activeOnly={false} /></div>
             <label className="flex h-10 items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
               <input type="checkbox" checked={unassigned} onChange={(e) => setFilter('unassigned', e.target.checked ? 'true' : '')} /> Unassigned only
             </label>
@@ -126,7 +105,7 @@ export default function PlatformTenantsPage() {
       )}
       <ErrorText error={error || actionMutation.error || deleteMutation.error} />
 
-      <div className="glass-card overflow-hidden">
+      <div className={cn('glass-card overflow-hidden', isFetching && !isLoading && 'opacity-70')}>
         <Table>
           <TableHeader>
             <TableRow>
@@ -189,7 +168,7 @@ export default function PlatformTenantsPage() {
             })}
           </TableBody>
         </Table>
-        <Pagination pagination={data?.meta?.pagination} onPage={setPage} />
+        <Pagination pg={pg} pagination={pagination} loading={isFetching} />
       </div>
 
       <CreateTenantDialog open={open} onOpenChange={setOpen} />

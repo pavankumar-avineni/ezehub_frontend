@@ -2,6 +2,11 @@ import { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, Search, Trash2 } from 'lucide-react';
 import api from '@/lib/api';
+import { usePagination } from '@/hooks/usePagination';
+import { usePagedQuery } from '@/hooks/usePagedQuery';
+import { useAllPages } from '@/hooks/useAllPages';
+import { Pagination } from '@/components/shared/Pagination';
+import { toId, sameId } from '@/lib/ids';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -39,7 +44,7 @@ function getBedTextColor(bed) {
 }
 
 export default function BedsPage() {
-  const [search, setSearch] = useState('');
+  const pg = usePagination({ filters: { search: '' }, limit: 20, debounce: ['search'] });
   const [open, setOpen] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -47,20 +52,14 @@ export default function BedsPage() {
   const [errors, setErrors] = useState({});
   const queryClient = useQueryClient();
 
-  const { data: rooms } = useQuery({
-    queryKey: ['rooms'],
-    queryFn: async () => (await api.get('/tenant/rooms')).data.data,
-  });
+  const { data: rooms } = useAllPages('rooms', '/tenant/rooms');
 
-  const { data: beds, isLoading } = useQuery({
-    queryKey: ['beds', search],
-    queryFn: async () => (await api.get('/tenant/beds', { params: { search, limit: 50 } })).data,
-  });
+  const { rows: items, pagination, isLoading, isFetching } = usePagedQuery(pg, { key: 'beds', url: '/tenant/beds' });
 
   const { data: detailData, isLoading: detailLoading } = useQuery({
     queryKey: ['bed-detail', selectedId],
     queryFn: async () => (await api.get(`/tenant/beds/${selectedId}`)).data.data,
-    enabled: !!selectedId,
+    enabled: selectedId !== null,
   });
 
   const createMutation = useMutation({
@@ -84,8 +83,6 @@ export default function BedsPage() {
     mutationFn: (id) => api.delete(`/tenant/beds/${id}`),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['beds'] }),
   });
-
-  const items = beds?.data || [];
 
   // Group beds: building → floor → room
   const groupedBeds = useMemo(() => {
@@ -113,7 +110,7 @@ export default function BedsPage() {
     e.preventDefault();
     setErrors({});
     const payload = {
-      roomId: form.roomId,
+      roomId: toId(form.roomId),
       label: form.label.trim(),
       rentAmount: parseFloat(form.rentAmount) || 0,
     };
@@ -138,9 +135,9 @@ export default function BedsPage() {
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2 col-span-2">
                   <Label>Room</Label>
-                  <Select value={form.roomId} onValueChange={(value) => setForm({ ...form, roomId: value })}>
+                  <Select value={form.roomId === '' ? '' : String(form.roomId)} onValueChange={(value) => setForm({ ...form, roomId: value })}>
                     <SelectTrigger><SelectValue placeholder="Select room" /></SelectTrigger>
-                    <SelectContent>{rooms?.map((r) => (<SelectItem key={r.id} value={r.id}>{r.floor?.building?.name || ''} - {r.floor?.name} - {r.name} ({r.number})</SelectItem>))}</SelectContent>
+                    <SelectContent>{rooms?.map((r) => (<SelectItem key={r.id} value={String(r.id)}>{r.floor?.building?.name || ''} - {r.floor?.name} - {r.name} ({r.number})</SelectItem>))}</SelectContent>
                   </Select>
                   {errors.roomId && <p className="text-sm text-red-500">{errors.roomId}</p>}
                 </div>
@@ -167,7 +164,7 @@ export default function BedsPage() {
 
       <div className="mb-4 relative max-w-sm">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-        <Input className="pl-9" placeholder="Search beds..." value={search} onChange={(e) => setSearch(e.target.value)} />
+        <Input className="pl-9" placeholder="Search beds..." value={pg.values.search} onChange={(e) => pg.setFilter('search', e.target.value)} />
       </div>
 
       {/* Legend */}
@@ -184,7 +181,7 @@ export default function BedsPage() {
       ) : items.length === 0 ? (
         <div className="text-center py-12 text-slate-400">No beds yet. Create a room first.</div>
       ) : (
-        <div className="space-y-6">
+        <div className={`space-y-6 ${isFetching ? 'opacity-70' : ''}`}>
           {Object.entries(groupedBeds).map(([buildingName, floors]) => (
             <div key={buildingName} className="glass-card p-5">
               <h2 className="text-lg font-semibold text-slate-800 dark:text-white mb-4">{buildingName}</h2>
@@ -236,6 +233,7 @@ export default function BedsPage() {
           ))}
         </div>
       )}
+      <Pagination pg={pg} pagination={pagination} loading={isFetching} />
 
       {/* Detail Dialog */}
       <Dialog open={detailOpen} onOpenChange={(v) => { setDetailOpen(v); if (!v) setSelectedId(null); }}>

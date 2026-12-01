@@ -8,22 +8,24 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { ErrorText, Field, NativeSelect, Pagination, SectionTitle, formatDateTime, label, textareaClass } from '@/components/inventory/common';
+import { ErrorText, Field, NativeSelect, SectionTitle, formatDateTime, label, textareaClass } from '@/components/inventory/common';
 import { groupFeatures, ReadOnlyNote } from '@/components/billing/shared';
 import { useCan } from '@/hooks/useFeature';
+import { usePagination } from '@/hooks/usePagination';
+import { usePagedQuery } from '@/hooks/usePagedQuery';
+import { Pagination } from '@/components/shared/Pagination';
 import { PERM } from '@/lib/permissions';
 import { fieldErrors } from '@/lib/errors';
 import { PRICE_TYPE_LABEL, formatINR, isCoreFeature } from '@/lib/features';
 
 function HistoryDialog({ open, onOpenChange }) {
-  const [page, setPage] = useState(1);
-  const { data, isLoading } = useQuery({
-    queryKey: ['feature-history-catalog', page],
-    queryFn: async () => (await api.get('/subscription/admin/features/history', { params: { scope: 'catalog', page, limit: 10 } })).data,
+  const pg = usePagination({ urlSync: false, limit: 10 });
+  const { rows, pagination, isLoading, isFetching } = usePagedQuery(pg, {
+    key: 'feature-history-catalog',
+    url: '/subscription/admin/features/history',
+    params: { scope: 'catalog' },
     enabled: open,
-  });
-  const rows = data?.data || [];
-  const show = (v) => (v === null || v === undefined ? '-' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+  });  const show = (v) => (v === null || v === undefined ? '-' : typeof v === 'object' ? JSON.stringify(v) : String(v));
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
@@ -44,7 +46,7 @@ function HistoryDialog({ open, onOpenChange }) {
               ))}
             </div>
           )}
-        <Pagination pagination={data?.meta?.pagination} onPage={setPage} />
+        <Pagination pg={pg} pagination={pagination} loading={isFetching} />
       </DialogContent>
     </Dialog>
   );

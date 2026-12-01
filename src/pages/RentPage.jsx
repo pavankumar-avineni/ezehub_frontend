@@ -21,6 +21,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { StatCardSkeleton, TableSkeleton } from '@/components/ui/skeleton';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { usePagination } from '@/hooks/usePagination';
+import { usePagedQuery } from '@/hooks/usePagedQuery';
+import { useAllPages } from '@/hooks/useAllPages';
+import { sameId, toId } from '@/lib/ids';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { errorMessage } from '@/lib/errors';
 import { usePermission } from '@/hooks/useFeature';
@@ -38,11 +42,9 @@ export default function RentPage() {
   const canPayments = usePermission('payments:manage');
 
   const [tab, setTab] = useState('charges');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [monthFilter, setMonthFilter] = useState('');
-  const [chargesPage, setChargesPage] = useState(1);
-  const [paymentsPage, setPaymentsPage] = useState(1);
-  const [methodFilter, setMethodFilter] = useState('');
+  const chargesPg = usePagination({ prefix: 'charges_', filters: { status: '', month: '' } });
+  const paymentsPg = usePagination({ prefix: 'payments_', filters: { method: '' } });
+  const proofsPg = usePagination({ prefix: 'proofs_', filters: {} });
 
   // Generate rent modal
   const [genOpen, setGenOpen] = useState(false);
@@ -73,61 +75,40 @@ export default function RentPage() {
   const [rejectReason, setRejectReason] = useState('');
   const [proofPreview, setProofPreview] = useState(null);
 
-  const { data: buildings } = useQuery({
-    queryKey: ['buildings-list'],
-    queryFn: async () => (await api.get('/tenant/buildings', { params: { limit: 100 } })).data.data,
-  });
+  const { data: buildings = [] } = useAllPages('buildings-list', '/tenant/buildings');
 
-  const { data: residents } = useQuery({
-    queryKey: ['residents-list'],
-    queryFn: async () => (await api.get('/tenant/residents', { params: { limit: 200, status: 'ACTIVE' } })).data.data,
-    enabled: payOpen,
-  });
+  const { data: residents = [] } = useAllPages('residents-list', '/tenant/residents', { status: 'ACTIVE' }, { enabled: payOpen });
 
-  const { data: residentCharges } = useQuery({
-    queryKey: ['resident-charges-for-pay', payForm.residentId],
-    queryFn: async () =>
-      (await api.get('/tenant/rent/charges', { params: { residentId: payForm.residentId, limit: 20 } })).data.data,
-    enabled: payOpen && !!payForm.residentId,
-  });
+  const payResidentId = toId(payForm.residentId);
+  const { data: residentCharges = [] } = useAllPages(
+    'resident-charges-for-pay',
+    '/tenant/rent/charges',
+    { residentId: payResidentId },
+    { enabled: payOpen && payResidentId !== null, staleTime: 0 },
+  );
 
-  const { data: charges, isLoading: chargesLoading } = useQuery({
-    queryKey: ['rent-charges', chargesPage, statusFilter, monthFilter],
-    queryFn: async () =>
-      (await api.get('/tenant/rent/charges', {
-        params: {
-          page: chargesPage,
-          limit: 20,
-          ...(statusFilter && { status: statusFilter }),
-          ...(monthFilter && { month: Number(monthFilter) }),
-        },
-      })).data,
-  });
+  const {
+    rows: items, pagination: chargePagination, isLoading: chargesLoading, isFetching: chargesFetching,
+  } = usePagedQuery(chargesPg, { key: 'rent-charges', url: '/tenant/rent/charges' });
 
-  const { data: paymentsData, isLoading: paymentsLoading } = useQuery({
-    queryKey: ['rent-payments', paymentsPage, methodFilter],
-    queryFn: async () =>
-      (await api.get('/tenant/payments', {
-        params: { page: paymentsPage, limit: 20, ...(methodFilter && { method: methodFilter }) },
-      })).data,
-    enabled: canPayments && tab === 'payments',
-  });
+  const {
+    rows: paymentItems, pagination: paymentPagination, isLoading: paymentsLoading, isFetching: paymentsFetching,
+  } = usePagedQuery(paymentsPg, { key: 'rent-payments', url: '/tenant/payments', enabled: canPayments && tab === 'payments' });
 
   const { data: outstanding, isLoading: outLoading } = useQuery({
     queryKey: ['rent-outstanding'],
     queryFn: async () => (await api.get('/tenant/rent/outstanding')).data.data,
   });
 
-  const { data: pendingProofs } = useQuery({
-    queryKey: ['pending-payment-proofs'],
-    queryFn: async () => (await api.get('/tenant/payments/pending-proofs')).data.data,
-    enabled: canPayments,
-  });
+  const {
+    rows: pendingProofs, pagination: proofsPagination, isFetching: proofsFetching,
+  } = usePagedQuery(proofsPg, { key: 'pending-payment-proofs', url: '/tenant/payments/pending-proofs', enabled: canPayments });
 
   const invalidateAll = () => {
     queryClient.invalidateQueries({ queryKey: ['rent-charges'] });
     queryClient.invalidateQueries({ queryKey: ['rent-payments'] });
     queryClient.invalidateQueries({ queryKey: ['rent-outstanding'] });
+    queryClient.invalidateQueries({ queryKey: ['resident-charges-for-pay'] });
     queryClient.invalidateQueries({ queryKey: ['pending-payment-proofs'] });
     queryClient.invalidateQueries({ queryKey: ['tenant-dashboard'] });
     queryClient.invalidateQueries({ queryKey: ['notifications'] });
@@ -216,23 +197,20 @@ export default function RentPage() {
   const handleRecordPayment = (e) => {
     e.preventDefault();
     setPayError('');
-    if (!payForm.residentId) return setPayError('Please select a resident');
+    const residentId = toId(payForm.residentId);
+    if (residentId === null) return setPayError('Please select a resident');
+    const rentChargeId = toId(payForm.rentChargeId);
     const amountNum = Number(payForm.amount);
     if (!amountNum || amountNum <= 0) return setPayError('Enter a valid amount greater than 0');
     recordPaymentMutation.mutate({
-      residentId: payForm.residentId,
-      ...(payForm.rentChargeId && { rentChargeId: payForm.rentChargeId }),
+      residentId,
+      ...(rentChargeId !== null && { rentChargeId }),
       amount: amountNum,
       method: payForm.method,
       ...(payForm.transactionId.trim() && { transactionId: payForm.transactionId.trim() }),
       ...(payForm.notes.trim() && { notes: payForm.notes.trim() }),
     });
   };
-
-  const items = charges?.data || [];
-  const chargePagination = charges?.pagination;
-  const paymentItems = paymentsData?.data || [];
-  const paymentPagination = paymentsData?.pagination;
 
   return (
     <div className="space-y-6">
@@ -284,15 +262,15 @@ export default function RentPage() {
       )}
 
       {/* Pending Payment Proofs Banner Section */}
-      {canPayments && pendingProofs && pendingProofs.length > 0 && (
+      {canPayments && pendingProofs.length > 0 && (
         <div className="space-y-3">
           <div className="flex items-center gap-2">
             <Clock className="h-4 w-4 text-amber-500" />
             <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-              Pending Payment Proofs ({pendingProofs.length})
+              Pending Payment Proofs ({proofsPagination?.total ?? pendingProofs.length})
             </h2>
           </div>
-          <Card className="overflow-hidden border-l-4 border-l-amber-500">
+          <Card className={`overflow-hidden border-l-4 border-l-amber-500 ${proofsFetching ? 'opacity-70' : ''}`}>
             <Table>
               <TableHeader>
                 <TableRow>
@@ -354,6 +332,7 @@ export default function RentPage() {
                 ))}
               </TableBody>
             </Table>
+            <Pagination pg={proofsPg} pagination={proofsPagination} loading={proofsFetching} />
           </Card>
         </div>
       )}
@@ -370,8 +349,8 @@ export default function RentPage() {
             filters={
               <>
                 <NativeSelect
-                  value={statusFilter}
-                  onChange={(e) => { setStatusFilter(e.target.value); setChargesPage(1); }}
+                  value={chargesPg.values.status}
+                  onChange={(e) => chargesPg.setFilter('status', e.target.value)}
                   className="w-40"
                 >
                   <option value="">All Statuses</option>
@@ -381,8 +360,8 @@ export default function RentPage() {
                   <option value="OVERDUE">Overdue</option>
                 </NativeSelect>
                 <NativeSelect
-                  value={monthFilter}
-                  onChange={(e) => { setMonthFilter(e.target.value); setChargesPage(1); }}
+                  value={chargesPg.values.month}
+                  onChange={(e) => chargesPg.setFilter('month', e.target.value)}
                   className="w-40"
                 >
                   <option value="">All Months</option>
@@ -404,7 +383,7 @@ export default function RentPage() {
               action={<Button onClick={() => setGenOpen(true)}><RefreshCw className="h-4 w-4" /> Generate Rent</Button>}
             />
           ) : (
-            <Card className="overflow-hidden">
+            <Card className={`overflow-hidden ${chargesFetching ? 'opacity-70' : ''}`}>
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -441,7 +420,7 @@ export default function RentPage() {
                               onClick={() => {
                                 setPayError('');
                                 setPayForm({
-                                  residentId: c.residentId || c.resident?.id || '',
+                                  residentId: c.residentId ?? c.resident?.id ?? '',
                                   rentChargeId: c.id,
                                   amount: String(Math.max(0, Number(c.totalAmount) - Number(c.paidAmount))),
                                   method: 'UPI',
@@ -460,7 +439,7 @@ export default function RentPage() {
                   ))}
                 </TableBody>
               </Table>
-              <Pagination pagination={chargePagination} onPage={setChargesPage} />
+              <Pagination pg={chargesPg} pagination={chargePagination} loading={chargesFetching} />
             </Card>
           )}
         </TabsContent>
@@ -469,7 +448,7 @@ export default function RentPage() {
           <TabsContent value="payments" className="space-y-4">
             <DataToolbar
               filters={
-                <NativeSelect value={methodFilter} onChange={(e) => { setMethodFilter(e.target.value); setPaymentsPage(1); }} className="w-44">
+                <NativeSelect value={paymentsPg.values.method} onChange={(e) => paymentsPg.setFilter('method', e.target.value)} className="w-44">
                   <option value="">All Payment Methods</option>
                   {['UPI', 'CASH', 'BANK_TRANSFER', 'CARD', 'CHEQUE', 'ONLINE'].map((m) => (
                     <option key={m} value={m}>{m.replace(/_/g, ' ')}</option>
@@ -483,7 +462,7 @@ export default function RentPage() {
             ) : paymentItems.length === 0 ? (
               <EmptyState icon={IndianRupee} title="No payments recorded" description="Recorded and confirmed resident payments appear here." />
             ) : (
-              <Card className="overflow-hidden">
+              <Card className={`overflow-hidden ${paymentsFetching ? 'opacity-70' : ''}`}>
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -512,7 +491,7 @@ export default function RentPage() {
                     ))}
                   </TableBody>
                 </Table>
-                <Pagination pagination={paymentPagination} onPage={setPaymentsPage} />
+                <Pagination pg={paymentsPg} pagination={paymentPagination} loading={paymentsFetching} />
               </Card>
             )}
           </TabsContent>
@@ -547,14 +526,14 @@ export default function RentPage() {
               <Label>Building (Optional)</Label>
               <NativeSelect value={genForm.buildingId} onChange={(e) => setGenForm({ ...genForm, buildingId: e.target.value })}>
                 <option value="">All Buildings</option>
-                {(buildings || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                {buildings.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
               </NativeSelect>
             </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setGenOpen(false)}>Cancel</Button>
             <Button
-              onClick={() => generateMutation.mutate({ month: genForm.month, year: genForm.year, ...(genForm.buildingId && { buildingId: genForm.buildingId }) })}
+              onClick={() => generateMutation.mutate({ month: genForm.month, year: genForm.year, ...(toId(genForm.buildingId) !== null && { buildingId: toId(genForm.buildingId) }) })}
               disabled={generateMutation.isPending}
             >
               {generateMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
@@ -580,19 +559,19 @@ export default function RentPage() {
                 required
               >
                 <option value="">Select resident...</option>
-                {(residents || []).map((r) => (
+                {residents.map((r) => (
                   <option key={r.id} value={r.id}>{r.firstName} {r.lastName} ({r.phone})</option>
                 ))}
               </NativeSelect>
             </div>
 
-            {payForm.residentId && residentCharges && residentCharges.length > 0 && (
+            {payResidentId !== null && residentCharges.length > 0 && (
               <div className="space-y-1.5">
                 <Label>Apply to Rent Charge (Optional)</Label>
                 <NativeSelect
                   value={payForm.rentChargeId}
                   onChange={(e) => {
-                    const ch = residentCharges.find((c) => c.id === e.target.value);
+                    const ch = residentCharges.find((c) => sameId(c.id, e.target.value));
                     setPayForm({
                       ...payForm,
                       rentChargeId: e.target.value,

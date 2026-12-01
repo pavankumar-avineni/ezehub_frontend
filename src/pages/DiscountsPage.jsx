@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { usePagination } from '@/hooks/usePagination';
+import { usePagedQuery } from '@/hooks/usePagedQuery';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, Percent, IndianRupee, Trash2, Pencil, Loader2 } from 'lucide-react';
 import api from '@/lib/api';
 import { PageHeader } from '@/components/shared/PageHeader';
@@ -35,8 +37,8 @@ const EMPTY = {
 };
 
 export default function DiscountsPage() {
-  const [page, setPage] = useState(1);
-  const [statusFilter, setStatusFilter] = useState('');
+  const pg = usePagination({ filters: { isActive: '' }, limit: 20 });
+  const statusFilter = pg.values.isActive;
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editId, setEditId] = useState(null);
   const [form, setForm] = useState(EMPTY);
@@ -44,13 +46,7 @@ export default function DiscountsPage() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const queryClient = useQueryClient();
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['discounts', page, statusFilter],
-    queryFn: async () =>
-      (await api.get('/tenant/discounts', {
-        params: { page, limit: 20, ...(statusFilter !== '' && { isActive: statusFilter }) },
-      })).data,
-  });
+  const { rows: items, pagination, isLoading, isFetching } = usePagedQuery(pg, { key: 'discounts', url: '/tenant/discounts' });
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['discounts'] });
 
@@ -136,7 +132,6 @@ export default function DiscountsPage() {
     else createMutation.mutate(payload);
   };
 
-  const items = data?.data || [];
   const activeMutation = editId ? updateMutation : createMutation;
 
   return (
@@ -153,7 +148,7 @@ export default function DiscountsPage() {
 
       <DataToolbar
         filters={
-          <NativeSelect value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }} className="w-40">
+          <NativeSelect value={statusFilter} onChange={(e) => pg.setFilter('isActive', e.target.value)} className="w-40">
             <option value="">All Statuses</option>
             <option value="true">Active Only</option>
             <option value="false">Inactive Only</option>
@@ -171,7 +166,7 @@ export default function DiscountsPage() {
           action={<Button onClick={openCreate}><Plus className="h-4 w-4" /> Create Discount</Button>}
         />
       ) : (
-        <Card className="overflow-hidden">
+        <Card className={`overflow-hidden ${isFetching ? 'opacity-70' : ''}`}>
           <Table>
             <TableHeader>
               <TableRow>
@@ -228,7 +223,7 @@ export default function DiscountsPage() {
               ))}
             </TableBody>
           </Table>
-          <Pagination pagination={data?.pagination} onPage={setPage} />
+          <Pagination pg={pg} pagination={pagination} loading={isFetching} />
         </Card>
       )}
 

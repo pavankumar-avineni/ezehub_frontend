@@ -1,4 +1,8 @@
 import { useState } from 'react';
+import { usePagination } from '@/hooks/usePagination';
+import { usePagedQuery } from '@/hooks/usePagedQuery';
+import { useAllPages } from '@/hooks/useAllPages';
+import { toId, idOrUndefined } from '@/lib/ids';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, Wrench, Loader2 } from 'lucide-react';
 import api from '@/lib/api';
@@ -26,10 +30,8 @@ import { toast } from '@/hooks/useToast';
 
 export default function MaintenancePage() {
   const hasStaff = useFeature(FEATURE.STAFF);
-  const [statusFilter, setStatusFilter] = useState('');
-  const [priorityFilter, setPriorityFilter] = useState('');
-  const [buildingFilter, setBuildingFilter] = useState('');
-  const [page, setPage] = useState(1);
+  const pg = usePagination({ filters: { status: '', priority: '', buildingId: '' }, limit: 20 });
+  const { status: statusFilter, priority: priorityFilter, buildingId: buildingFilter } = pg.values;
 
   const [open, setOpen] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
@@ -43,30 +45,11 @@ export default function MaintenancePage() {
   const [errors, setErrors] = useState({});
   const queryClient = useQueryClient();
 
-  const { data: buildings } = useQuery({
-    queryKey: ['buildings-list'],
-    queryFn: async () => (await api.get('/tenant/buildings', { params: { limit: 100 } })).data.data,
-  });
+  const { data: buildings = [] } = useAllPages('buildings-list', '/tenant/buildings');
 
-  const { data: staffList } = useQuery({
-    queryKey: ['staff-list'],
-    queryFn: async () => (await api.get('/tenant/staff', { params: { limit: 100 } })).data.data,
-    enabled: hasStaff && (open || detailOpen),
-  });
+  const { data: staffList = [] } = useAllPages('staff-list', '/tenant/staff', {}, { enabled: hasStaff && (open || detailOpen) });
 
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['maintenance', page, statusFilter, priorityFilter, buildingFilter],
-    queryFn: async () =>
-      (await api.get('/tenant/maintenance', {
-        params: {
-          page,
-          limit: 20,
-          ...(statusFilter && { status: statusFilter }),
-          ...(priorityFilter && { priority: priorityFilter }),
-          ...(buildingFilter && { buildingId: buildingFilter }),
-        },
-      })).data,
-  });
+  const { rows: items, pagination, isLoading, isFetching, error } = usePagedQuery(pg, { key: 'maintenance', url: '/tenant/maintenance' });
 
   const { data: detailData, isLoading: detailLoading } = useQuery({
     queryKey: ['maintenance-detail', selectedId],
@@ -100,23 +83,21 @@ export default function MaintenancePage() {
     onError: (err) => toast.error('Update failed', errorMessage(err)),
   });
 
-  const items = data?.data || [];
-
   const handleSubmit = (e) => {
     e.preventDefault();
     setErrors({});
-    if (!form.buildingId) return setErrors({ buildingId: 'Please select a building' });
+    if (!toId(form.buildingId)) return setErrors({ buildingId: 'Please select a building' });
     if (form.title.trim().length < 3) return setErrors({ title: 'Title must be at least 3 characters' });
     if (form.description.trim().length < 10) return setErrors({ description: 'Description must be at least 10 characters' });
 
     createMutation.mutate({
-      buildingId: form.buildingId,
+      buildingId: toId(form.buildingId),
       title: form.title.trim(),
       description: form.description.trim(),
       category: form.category,
       priority: form.priority,
       ...(form.scheduledDate && { scheduledDate: new Date(form.scheduledDate).toISOString() }),
-      ...(form.assignedStaffId && { assignedStaffId: form.assignedStaffId }),
+      ...(toId(form.assignedStaffId) && { assignedStaffId: toId(form.assignedStaffId) }),
     });
   };
 
@@ -135,21 +116,21 @@ export default function MaintenancePage() {
       <DataToolbar
         filters={
           <>
-            <NativeSelect value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }} className="w-36">
+            <NativeSelect value={statusFilter} onChange={(e) => pg.setFilter('status', e.target.value)} className="w-36">
               <option value="">All Statuses</option>
               {['PENDING', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'].map((s) => (
                 <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>
               ))}
             </NativeSelect>
-            <NativeSelect value={priorityFilter} onChange={(e) => { setPriorityFilter(e.target.value); setPage(1); }} className="w-36">
+            <NativeSelect value={priorityFilter} onChange={(e) => pg.setFilter('priority', e.target.value)} className="w-36">
               <option value="">All Priorities</option>
               {['LOW', 'MEDIUM', 'HIGH', 'URGENT'].map((p) => (
                 <option key={p} value={p}>{p}</option>
               ))}
             </NativeSelect>
-            <NativeSelect value={buildingFilter} onChange={(e) => { setBuildingFilter(e.target.value); setPage(1); }} className="w-40">
+            <NativeSelect value={buildingFilter} onChange={(e) => pg.setFilter('buildingId', e.target.value)} className="w-40">
               <option value="">All Buildings</option>
-              {(buildings || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              {buildings.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </NativeSelect>
           </>
         }
@@ -167,7 +148,7 @@ export default function MaintenancePage() {
           action={<Button onClick={() => setOpen(true)}><Plus className="h-4 w-4" /> New Request</Button>}
         />
       ) : (
-        <Card className="overflow-hidden">
+        <Card className={`overflow-hidden ${isFetching ? 'opacity-70' : ''}`}>
           <Table>
             <TableHeader>
               <TableRow>
@@ -221,7 +202,7 @@ export default function MaintenancePage() {
               ))}
             </TableBody>
           </Table>
-          <Pagination pagination={data?.pagination} onPage={setPage} />
+          <Pagination pg={pg} pagination={pagination} loading={isFetching} />
         </Card>
       )}
 
@@ -234,7 +215,7 @@ export default function MaintenancePage() {
               <Label>Building *</Label>
               <NativeSelect value={form.buildingId} onChange={(e) => setForm({ ...form, buildingId: e.target.value })} required>
                 <option value="">Select building</option>
-                {(buildings || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                {buildings.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
               </NativeSelect>
               {errors.buildingId && <p className="text-xs text-rose-600">{errors.buildingId}</p>}
             </div>
@@ -274,7 +255,7 @@ export default function MaintenancePage() {
                   <Label>Assign Staff</Label>
                   <NativeSelect value={form.assignedStaffId} onChange={(e) => setForm({ ...form, assignedStaffId: e.target.value })}>
                     <option value="">Unassigned</option>
-                    {(staffList || []).map((s) => <option key={s.id} value={s.id}>{s.firstName} {s.lastName}</option>)}
+                    {staffList.map((s) => <option key={s.id} value={s.id}>{s.firstName} {s.lastName}</option>)}
                   </NativeSelect>
                 </div>
               )}
@@ -332,7 +313,7 @@ export default function MaintenancePage() {
                       <Label className="text-xs">Assigned Staff</Label>
                       <NativeSelect value={updateForm.assignedStaffId} onChange={(e) => setUpdateForm({ ...updateForm, assignedStaffId: e.target.value })}>
                         <option value="">Unassigned</option>
-                        {(staffList || []).map((s) => <option key={s.id} value={s.id}>{s.firstName} {s.lastName}</option>)}
+                        {staffList.map((s) => <option key={s.id} value={s.id}>{s.firstName} {s.lastName}</option>)}
                       </NativeSelect>
                     </div>
                   )}
@@ -357,7 +338,7 @@ export default function MaintenancePage() {
                     onClick={() =>
                       updateMutation.mutate({
                         id: selectedId,
-                        ...(updateForm.assignedStaffId && { assignedStaffId: updateForm.assignedStaffId }),
+                        ...(toId(updateForm.assignedStaffId) && { assignedStaffId: toId(updateForm.assignedStaffId) }),
                         ...(updateForm.cost && { cost: Number(updateForm.cost) }),
                         ...(updateForm.notes && { notes: updateForm.notes }),
                         ...(updateForm.scheduledDate && { scheduledDate: new Date(updateForm.scheduledDate).toISOString() }),

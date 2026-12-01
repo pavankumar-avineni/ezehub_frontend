@@ -17,6 +17,7 @@ const EMPTY = {
 
 export const NUMBER_FIELDS = ['purchasePrice', 'salvageValue'];
 export const INT_FIELDS = ['usefulLifeYears'];
+export const ID_FIELDS = ['buildingId', 'roomId'];
 
 function fromItem(item) {
   return {
@@ -137,7 +138,7 @@ export default function ItemFormDialog({ open, onOpenChange, item, onSaved }) {
 
   const submit = (e) => {
     e.preventDefault();
-    const payload = cleanPayload(form, { numberFields: NUMBER_FIELDS, intFields: INT_FIELDS });
+    const payload = cleanPayload(form, { numberFields: NUMBER_FIELDS, intFields: INT_FIELDS, idFields: ID_FIELDS });
     if (isEdit) {
       delete payload.buildingId; delete payload.roomId; delete payload.status;
       if (payload.uniqueCode === item.uniqueCode) delete payload.uniqueCode;

@@ -16,6 +16,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { errorMessage } from '@/lib/errors';
 import { useIsReadOnly } from '@/hooks/useFeature';
 import { toast } from '@/hooks/useToast';
+import { useAllPages } from '@/hooks/useAllPages';
+import { toId } from '@/lib/ids';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MEALS = [
@@ -32,21 +34,20 @@ export default function FoodMenuPage() {
   const [drafts, setDrafts] = useState({});
   const queryClient = useQueryClient();
 
-  const { data: buildings, isLoading: bLoading } = useQuery({
-    queryKey: ['buildings-list'],
-    queryFn: async () => (await api.get('/tenant/buildings', { params: { limit: 100 } })).data.data,
-  });
+  const { data: buildings, isLoading: bLoading } = useAllPages('buildings-list', '/tenant/buildings');
 
   useEffect(() => {
     if (!selectedBuilding && buildings?.length > 0) {
-      setSelectedBuilding(buildings[0].id);
+      setSelectedBuilding(String(buildings[0].id));
     }
   }, [buildings, selectedBuilding]);
 
+  const buildingId = toId(selectedBuilding);
+
   const { data: menu, isLoading, error } = useQuery({
-    queryKey: ['food-menu', selectedBuilding],
-    queryFn: async () => (await api.get(`/tenant/menu/${selectedBuilding}`)).data.data,
-    enabled: !!selectedBuilding,
+    queryKey: ['food-menu', buildingId],
+    queryFn: async () => (await api.get(`/tenant/menu/${buildingId}`)).data.data,
+    enabled: buildingId !== null,
   });
 
   const saveMutation = useMutation({
@@ -55,7 +56,7 @@ export default function FoodMenuPage() {
       const updated = res.data?.data;
       const dayName = DAYS[vars.dayOfWeek];
       // Reflect immediately in React Query cache before refetch finishes
-      queryClient.setQueryData(['food-menu', selectedBuilding], (prev) => {
+      queryClient.setQueryData(['food-menu', buildingId], (prev) => {
         const next = { ...(prev || {}) };
         const dayEntries = [...(next[dayName] || [])];
         const idx = dayEntries.findIndex((m) => m.mealType === vars.mealType);
@@ -65,16 +66,16 @@ export default function FoodMenuPage() {
         next[dayName] = dayEntries;
         return next;
       });
-      queryClient.invalidateQueries({ queryKey: ['food-menu', selectedBuilding] });
+      queryClient.invalidateQueries({ queryKey: ['food-menu', buildingId] });
       toast.success(`${dayName} ${vars.mealType.toLowerCase()} updated`);
     },
     onError: (e) => toast.error('Failed to update menu', errorMessage(e)),
   });
 
   const bulkCopyMutation = useMutation({
-    mutationFn: (menus) => api.put(`/tenant/menu/${selectedBuilding}/bulk`, { menus }),
+    mutationFn: (menus) => api.put(`/tenant/menu/${buildingId}/bulk`, { menus }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['food-menu', selectedBuilding] });
+      queryClient.invalidateQueries({ queryKey: ['food-menu', buildingId] });
       toast.success('Day menu copied across all 7 days');
     },
     onError: (e) => toast.error('Copy failed', errorMessage(e)),
@@ -95,7 +96,7 @@ export default function FoodMenuPage() {
 
     setDrafts((prev) => ({ ...prev, [k]: '' }));
     saveMutation.mutate({
-      buildingId: selectedBuilding,
+      buildingId,
       dayOfWeek: dayIdx,
       mealType: mealKey,
       items: [...(currentItems || []), ...additions],
@@ -105,7 +106,7 @@ export default function FoodMenuPage() {
   const handleRemoveItem = (dayIdx, mealKey, currentItems, idx) => {
     const newItems = currentItems.filter((_, i) => i !== idx);
     saveMutation.mutate({
-      buildingId: selectedBuilding,
+      buildingId,
       dayOfWeek: dayIdx,
       mealType: mealKey,
       items: newItems,

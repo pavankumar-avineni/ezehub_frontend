@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { usePagination } from '@/hooks/usePagination';
+import { usePagedQuery } from '@/hooks/usePagedQuery';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Bell, BellOff, CheckCheck } from 'lucide-react';
 import api from '@/lib/api';
 import { PageHeader } from '@/components/shared/PageHeader';
@@ -14,29 +16,14 @@ import { ErrorText, formatDateTime } from '@/components/inventory/common';
 import { errorMessage } from '@/lib/errors';
 import { toast } from '@/hooks/useToast';
 
-const PAGE_SIZE = 20;
-
-export function normalizeNotifications(payload) {
-  if (Array.isArray(payload)) {
-    return { notifications: payload, unreadCount: payload.filter((n) => !n.readAt).length, pagination: null };
-  }
-  return {
-    notifications: payload?.notifications || [],
-    unreadCount: payload?.unreadCount ?? 0,
-    pagination: payload?.pagination || null,
-  };
-}
-
 export default function NotificationsPage() {
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState('all');
-  const [page, setPage] = useState(1);
-
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['notifications', page],
-    queryFn: async () =>
-      normalizeNotifications((await api.get('/tenant/notifications', { params: { page, limit: PAGE_SIZE } })).data.data),
+  const pg = usePagination({ limit: 20 });
+  const { rows: all, pagination, unreadCount: unreadMeta, isLoading, isFetching, error } = usePagedQuery(pg, {
     refetchInterval: 30000,
+    key: 'notifications',
+    url: '/tenant/notifications',
   });
 
   const refresh = () =>
@@ -59,13 +46,9 @@ export default function NotificationsPage() {
     onError: (e) => toast.error('Action failed', errorMessage(e)),
   });
 
-  const all = data?.notifications || [];
-  const unreadCount = data?.unreadCount ?? 0;
+  const unreadCount = unreadMeta ?? 0;
   const list = filter === 'unread' ? all.filter((n) => !n.readAt) : all;
 
-  const p = data?.pagination;
-  const totalPages = p ? Math.max(1, Math.ceil(p.total / p.limit)) : 1;
-  const pagination = p && { ...p, totalPages, hasNext: p.page < totalPages, hasPrev: p.page > 1 };
 
   return (
     <div>
@@ -95,7 +78,7 @@ export default function NotificationsPage() {
 
       <ErrorText error={error || readMutation.error || readAllMutation.error} />
 
-      <Card className="overflow-hidden">
+      <Card className={`overflow-hidden ${isFetching && !isLoading ? 'opacity-70' : ''}`}>
         {isLoading ? (
           <div className="p-4 space-y-3">
             {[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-16 rounded-xl" />)}
@@ -153,7 +136,7 @@ export default function NotificationsPage() {
             })}
           </ul>
         )}
-        <Pagination pagination={pagination} onPage={setPage} />
+        <Pagination pg={pg} pagination={pagination} loading={isFetching} />
       </Card>
     </div>
   );

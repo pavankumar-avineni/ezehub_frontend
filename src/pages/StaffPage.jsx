@@ -21,6 +21,9 @@ import { TableSkeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DetailField, SectionTitle } from '@/components/inventory/common';
+import { usePagination } from '@/hooks/usePagination';
+import { usePagedQuery } from '@/hooks/usePagedQuery';
+import { toId } from '@/lib/ids';
 import { formatDate, formatCurrency } from '@/lib/utils';
 import { errorMessage } from '@/lib/errors';
 import { toast } from '@/hooks/useToast';
@@ -33,10 +36,7 @@ const EMPTY = {
 };
 
 export default function StaffPage() {
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [deptFilter, setDeptFilter] = useState('');
-  const [page, setPage] = useState(1);
+  const pg = usePagination({ filters: { search: '', status: '', department: '' } });
 
   const [formOpen, setFormOpen] = useState(false);
   const [editId, setEditId] = useState(null);
@@ -48,19 +48,7 @@ export default function StaffPage() {
   const [formError, setFormError] = useState('');
   const queryClient = useQueryClient();
 
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['staff', search, statusFilter, deptFilter, page],
-    queryFn: async () =>
-      (await api.get('/tenant/staff', {
-        params: {
-          page,
-          limit: 20,
-          ...(search && { search }),
-          ...(statusFilter && { status: statusFilter }),
-          ...(deptFilter && { department: deptFilter }),
-        },
-      })).data,
-  });
+  const { rows: items, pagination, isLoading, isFetching, error } = usePagedQuery(pg, { key: 'staff', url: '/tenant/staff' });
 
   const { data: roles } = useQuery({
     queryKey: ['roles'],
@@ -71,7 +59,7 @@ export default function StaffPage() {
   const { data: detailData, isLoading: detailLoading } = useQuery({
     queryKey: ['staff-detail', selectedId],
     queryFn: async () => (await api.get(`/tenant/staff/${selectedId}`)).data.data,
-    enabled: !!selectedId,
+    enabled: toId(selectedId) !== null,
   });
 
   const invalidate = () => {
@@ -134,7 +122,7 @@ export default function StaffPage() {
       phone: s.phone || '',
       designation: s.designation || '',
       department: s.department || 'OPERATIONS',
-      roleId: s.roleId || '',
+      roleId: s.roleId ? String(s.roleId) : '',
       salary: String(s.salary ?? 0),
       joiningDate: s.joiningDate ? String(s.joiningDate).slice(0, 10) : EMPTY.joiningDate,
       status: s.status || 'ACTIVE',
@@ -163,7 +151,8 @@ export default function StaffPage() {
       return;
     }
 
-    if (!form.roleId) return setFormError('Please select a role for this staff member');
+    const roleId = toId(form.roleId);
+    if (roleId === null) return setFormError('Please select a role for this staff member');
     if (createLogin && (!form.password || form.password.length < 8)) {
       return setFormError('Login password must be at least 8 characters');
     }
@@ -177,14 +166,13 @@ export default function StaffPage() {
       department: form.department,
       salary: parseFloat(form.salary) || 0,
       joiningDate: new Date(form.joiningDate).toISOString(),
-      roleId: form.roleId,
+      roleId,
       createUserAccount: createLogin,
       loginEmail: createLogin && form.loginEmail.trim() ? form.loginEmail.trim() : undefined,
       password: createLogin ? form.password : undefined,
     });
   };
 
-  const items = data?.data || [];
   const activeMutation = editId ? updateMutation : createMutation;
 
   return (
@@ -200,16 +188,16 @@ export default function StaffPage() {
       />
 
       <DataToolbar
-        search={search}
-        onSearchChange={(v) => { setSearch(v); setPage(1); }}
+        search={pg.values.search}
+        onSearchChange={(v) => pg.setFilter('search', v)}
         searchPlaceholder="Search name, email, or code..."
         filters={
           <>
-            <NativeSelect value={deptFilter} onChange={(e) => { setDeptFilter(e.target.value); setPage(1); }} className="w-40">
+            <NativeSelect value={pg.values.department} onChange={(e) => pg.setFilter('department', e.target.value)} className="w-40">
               <option value="">All Departments</option>
               {DEPARTMENTS.map((d) => <option key={d} value={d}>{d}</option>)}
             </NativeSelect>
-            <NativeSelect value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }} className="w-36">
+            <NativeSelect value={pg.values.status} onChange={(e) => pg.setFilter('status', e.target.value)} className="w-36">
               <option value="">All Statuses</option>
               <option value="ACTIVE">Active</option>
               <option value="ON_LEAVE">On Leave</option>
@@ -231,7 +219,7 @@ export default function StaffPage() {
           action={<Button onClick={openCreate}><Plus className="h-4 w-4" /> Add Staff</Button>}
         />
       ) : (
-        <Card className="overflow-hidden">
+        <Card className={`overflow-hidden ${isFetching ? 'opacity-70' : ''}`}>
           <Table>
             <TableHeader>
               <TableRow>
@@ -263,7 +251,7 @@ export default function StaffPage() {
               ))}
             </TableBody>
           </Table>
-          <Pagination pagination={data?.pagination} onPage={setPage} />
+          <Pagination pg={pg} pagination={pagination} loading={isFetching} />
         </Card>
       )}
 

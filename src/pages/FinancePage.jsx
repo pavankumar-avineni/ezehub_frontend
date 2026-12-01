@@ -19,6 +19,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { StatCardSkeleton, TableSkeleton } from '@/components/ui/skeleton';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { usePagination } from '@/hooks/usePagination';
+import { usePagedQuery } from '@/hooks/usePagedQuery';
+import { useAllPages } from '@/hooks/useAllPages';
+import { toId } from '@/lib/ids';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { errorMessage } from '@/lib/errors';
 import { toast } from '@/hooks/useToast';
@@ -27,11 +31,20 @@ export default function FinancePage() {
   const queryClient = useQueryClient();
   const today = new Date().toISOString().split('T')[0];
 
-  const [buildingId, setBuildingId] = useState('');
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
-  const [incomePage, setIncomePage] = useState(1);
-  const [expensePage, setExpensePage] = useState(1);
+  // The page-wide filters (building + date range) live in the income hook (URL synced).
+  // The expense list reads them through params; handlers below reset both lists to page 1.
+  const incomePg = usePagination({ prefix: 'income_', filters: { buildingId: '', startDate: '', endDate: '' } });
+  const expensePg = usePagination({ prefix: 'expense_', filters: {}, urlSync: false });
+  const { buildingId, startDate, endDate } = incomePg.filters;
+  const setSharedFilters = (patch) => {
+    incomePg.setFilters(patch);
+    expensePg.setPage(1);
+  };
+  const sharedParams = {
+    ...(buildingId && { buildingId }),
+    ...(startDate && { startDate }),
+    ...(endDate && { endDate }),
+  };
 
   const [incomeOpen, setIncomeOpen] = useState(false);
   const [expenseOpen, setExpenseOpen] = useState(false);
@@ -43,10 +56,7 @@ export default function FinancePage() {
     buildingId: '', category: 'MAINTENANCE', amount: '', description: '', date: today, reference: '',
   });
 
-  const { data: buildings } = useQuery({
-    queryKey: ['buildings-list'],
-    queryFn: async () => (await api.get('/tenant/buildings', { params: { limit: 100 } })).data.data,
-  });
+  const { data: buildings = [] } = useAllPages('buildings-list', '/tenant/buildings');
 
   const { data: dashboard, isLoading: dashLoading } = useQuery({
     queryKey: ['finance-dashboard', startDate, endDate],
@@ -59,33 +69,13 @@ export default function FinancePage() {
       })).data.data,
   });
 
-  const { data: income, isLoading: incomeLoading } = useQuery({
-    queryKey: ['finance-income', incomePage, buildingId, startDate, endDate],
-    queryFn: async () =>
-      (await api.get('/tenant/finance/income', {
-        params: {
-          page: incomePage,
-          limit: 15,
-          ...(buildingId && { buildingId }),
-          ...(startDate && { startDate }),
-          ...(endDate && { endDate }),
-        },
-      })).data,
-  });
+  const {
+    rows: incomeRows, pagination: incomePagination, isLoading: incomeLoading, isFetching: incomeFetching,
+  } = usePagedQuery(incomePg, { key: 'finance-income', url: '/tenant/finance/income' });
 
-  const { data: expenses, isLoading: expensesLoading } = useQuery({
-    queryKey: ['finance-expenses', expensePage, buildingId, startDate, endDate],
-    queryFn: async () =>
-      (await api.get('/tenant/finance/expenses', {
-        params: {
-          page: expensePage,
-          limit: 15,
-          ...(buildingId && { buildingId }),
-          ...(startDate && { startDate }),
-          ...(endDate && { endDate }),
-        },
-      })).data,
-  });
+  const {
+    rows: expenseRows, pagination: expensePagination, isLoading: expensesLoading, isFetching: expensesFetching,
+  } = usePagedQuery(expensePg, { key: 'finance-expenses', url: '/tenant/finance/expenses', params: sharedParams });
 
   const invalidateAll = () => {
     queryClient.invalidateQueries({ queryKey: ['finance-dashboard'] });
@@ -118,7 +108,7 @@ export default function FinancePage() {
   const handleIncomeSubmit = (e) => {
     e.preventDefault();
     createIncomeMutation.mutate({
-      buildingId: incomeForm.buildingId || undefined,
+      buildingId: toId(incomeForm.buildingId) ?? undefined,
       category: incomeForm.category,
       amount: Number(incomeForm.amount),
       description: incomeForm.description || undefined,
@@ -130,7 +120,7 @@ export default function FinancePage() {
   const handleExpenseSubmit = (e) => {
     e.preventDefault();
     createExpenseMutation.mutate({
-      buildingId: expenseForm.buildingId || undefined,
+      buildingId: toId(expenseForm.buildingId) ?? undefined,
       category: expenseForm.category,
       amount: Number(expenseForm.amount),
       description: expenseForm.description || undefined,
@@ -175,20 +165,20 @@ export default function FinancePage() {
           <>
             <NativeSelect
               value={buildingId}
-              onChange={(e) => { setBuildingId(e.target.value); setIncomePage(1); setExpensePage(1); }}
+              onChange={(e) => setSharedFilters({ buildingId: e.target.value })}
               className="w-44"
               aria-label="Filter building"
             >
               <option value="">All Buildings</option>
-              {(buildings || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              {buildings.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </NativeSelect>
             <div className="flex items-center gap-2 text-xs text-slate-500">
               <span>From</span>
-              <Input type="date" value={startDate} onChange={(e) => { setStartDate(e.target.value); setIncomePage(1); setExpensePage(1); }} className="w-36" />
+              <Input type="date" value={startDate} onChange={(e) => setSharedFilters({ startDate: e.target.value })} className="w-36" />
               <span>To</span>
-              <Input type="date" value={endDate} onChange={(e) => { setEndDate(e.target.value); setIncomePage(1); setExpensePage(1); }} className="w-36" />
+              <Input type="date" value={endDate} onChange={(e) => setSharedFilters({ endDate: e.target.value })} className="w-36" />
               {(startDate || endDate || buildingId) && (
-                <Button variant="ghost" size="xs" onClick={() => { setStartDate(''); setEndDate(''); setBuildingId(''); }}>
+                <Button variant="ghost" size="xs" onClick={() => setSharedFilters({ startDate: '', endDate: '', buildingId: '' })}>
                   Clear
                 </Button>
               )}
@@ -245,8 +235,8 @@ export default function FinancePage() {
       <Tabs defaultValue="all">
         <TabsList>
           <TabsTrigger value="all">Side-by-Side</TabsTrigger>
-          <TabsTrigger value="income">Income ({income?.pagination?.total ?? income?.data?.length ?? 0})</TabsTrigger>
-          <TabsTrigger value="expenses">Expenses ({expenses?.pagination?.total ?? expenses?.data?.length ?? 0})</TabsTrigger>
+          <TabsTrigger value="income">Income ({incomePagination?.total ?? 0})</TabsTrigger>
+          <TabsTrigger value="expenses">Expenses ({expensePagination?.total ?? 0})</TabsTrigger>
         </TabsList>
 
         <TabsContent value="all">
@@ -258,7 +248,7 @@ export default function FinancePage() {
               </div>
               {incomeLoading ? (
                 <TableSkeleton rows={5} cols={4} />
-              ) : (income?.data || []).length === 0 ? (
+              ) : incomeRows.length === 0 ? (
                 <EmptyState icon={TrendingUp} title="No income recorded" className="border-0 rounded-none" />
               ) : (
                 <>
@@ -267,7 +257,7 @@ export default function FinancePage() {
                       <TableRow><TableHead>Description</TableHead><TableHead>Category</TableHead><TableHead>Amount</TableHead><TableHead>Date</TableHead></TableRow>
                     </TableHeader>
                     <TableBody>
-                      {income.data.map((r) => (
+                      {incomeRows.map((r) => (
                         <TableRow key={r.id}>
                           <TableCell className="font-medium text-slate-900 dark:text-white">
                             {r.description || 'Income'}
@@ -280,7 +270,7 @@ export default function FinancePage() {
                       ))}
                     </TableBody>
                   </Table>
-                  <Pagination pagination={income?.pagination} onPage={setIncomePage} />
+                  <Pagination pg={incomePg} pagination={incomePagination} loading={incomeFetching} />
                 </>
               )}
             </Card>
@@ -292,7 +282,7 @@ export default function FinancePage() {
               </div>
               {expensesLoading ? (
                 <TableSkeleton rows={5} cols={4} />
-              ) : (expenses?.data || []).length === 0 ? (
+              ) : expenseRows.length === 0 ? (
                 <EmptyState icon={TrendingDown} title="No expenses recorded" className="border-0 rounded-none" />
               ) : (
                 <>
@@ -301,7 +291,7 @@ export default function FinancePage() {
                       <TableRow><TableHead>Description</TableHead><TableHead>Category</TableHead><TableHead>Amount</TableHead><TableHead>Date</TableHead></TableRow>
                     </TableHeader>
                     <TableBody>
-                      {expenses.data.map((r) => (
+                      {expenseRows.map((r) => (
                         <TableRow key={r.id}>
                           <TableCell className="font-medium text-slate-900 dark:text-white">
                             {r.description || 'Expense'}
@@ -314,7 +304,7 @@ export default function FinancePage() {
                       ))}
                     </TableBody>
                   </Table>
-                  <Pagination pagination={expenses?.pagination} onPage={setExpensePage} />
+                  <Pagination pg={expensePg} pagination={expensePagination} loading={expensesFetching} />
                 </>
               )}
             </Card>
@@ -328,7 +318,7 @@ export default function FinancePage() {
                 <TableRow><TableHead>Description</TableHead><TableHead>Building</TableHead><TableHead>Category</TableHead><TableHead>Reference</TableHead><TableHead>Amount</TableHead><TableHead>Date</TableHead></TableRow>
               </TableHeader>
               <TableBody>
-                {(income?.data || []).map((r) => (
+                {incomeRows.map((r) => (
                   <TableRow key={r.id}>
                     <TableCell className="font-medium">{r.description || 'Income'}</TableCell>
                     <TableCell>{r.building?.name || 'Common'}</TableCell>
@@ -340,7 +330,7 @@ export default function FinancePage() {
                 ))}
               </TableBody>
             </Table>
-            <Pagination pagination={income?.pagination} onPage={setIncomePage} />
+            <Pagination pg={incomePg} pagination={incomePagination} loading={incomeFetching} />
           </Card>
         </TabsContent>
 
@@ -351,7 +341,7 @@ export default function FinancePage() {
                 <TableRow><TableHead>Description</TableHead><TableHead>Building</TableHead><TableHead>Category</TableHead><TableHead>Reference</TableHead><TableHead>Amount</TableHead><TableHead>Date</TableHead></TableRow>
               </TableHeader>
               <TableBody>
-                {(expenses?.data || []).map((r) => (
+                {expenseRows.map((r) => (
                   <TableRow key={r.id}>
                     <TableCell className="font-medium">{r.description || 'Expense'}</TableCell>
                     <TableCell>{r.building?.name || 'Common'}</TableCell>
@@ -363,7 +353,7 @@ export default function FinancePage() {
                 ))}
               </TableBody>
             </Table>
-            <Pagination pagination={expenses?.pagination} onPage={setExpensePage} />
+            <Pagination pg={expensePg} pagination={expensePagination} loading={expensesFetching} />
           </Card>
         </TabsContent>
       </Tabs>
@@ -377,7 +367,7 @@ export default function FinancePage() {
               <Label>Building (Optional)</Label>
               <NativeSelect value={incomeForm.buildingId} onChange={(e) => setIncomeForm({ ...incomeForm, buildingId: e.target.value })}>
                 <option value="">All / Common</option>
-                {(buildings || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                {buildings.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
               </NativeSelect>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -420,7 +410,7 @@ export default function FinancePage() {
               <Label>Building (Optional)</Label>
               <NativeSelect value={expenseForm.buildingId} onChange={(e) => setExpenseForm({ ...expenseForm, buildingId: e.target.value })}>
                 <option value="">All / Common</option>
-                {(buildings || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                {buildings.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
               </NativeSelect>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

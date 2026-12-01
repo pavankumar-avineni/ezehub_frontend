@@ -1,4 +1,8 @@
 import { useState } from 'react';
+import { usePagination } from '@/hooks/usePagination';
+import { usePagedQuery } from '@/hooks/usePagedQuery';
+import { Pagination } from '@/components/shared/Pagination';
+import { toId } from '@/lib/ids';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, Search, Building2, Layers, DoorOpen, BedDouble, MapPin } from 'lucide-react';
 import api from '@/lib/api';
@@ -19,7 +23,7 @@ function DetailField({ label, value }) {
 }
 
 export default function BuildingsPage() {
-  const [search, setSearch] = useState('');
+  const pg = usePagination({ filters: { search: '' }, limit: 20, debounce: ['search'] });
   const [open, setOpen] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -27,10 +31,7 @@ export default function BuildingsPage() {
   const [errors, setErrors] = useState({});
   const queryClient = useQueryClient();
 
-  const { data: buildings, isLoading } = useQuery({
-    queryKey: ['buildings', search],
-    queryFn: async () => (await api.get('/tenant/buildings', { params: { search, limit: 50 } })).data,
-  });
+  const { rows: items, pagination, isLoading, isFetching } = usePagedQuery(pg, { key: 'buildings', url: '/tenant/buildings' });
 
   const { data: buildingTypes } = useQuery({
     queryKey: ['building-types'],
@@ -40,7 +41,7 @@ export default function BuildingsPage() {
   const { data: detailData, isLoading: detailLoading } = useQuery({
     queryKey: ['building-detail', selectedId],
     queryFn: async () => (await api.get(`/tenant/buildings/${selectedId}`)).data.data,
-    enabled: !!selectedId,
+    enabled: selectedId !== null,
   });
 
   const createMutation = useMutation({
@@ -60,8 +61,6 @@ export default function BuildingsPage() {
     }
   });
 
-  const items = buildings?.data || [];
-
   const handleCardClick = (id) => {
     setSelectedId(id);
     setDetailOpen(true);
@@ -74,13 +73,13 @@ export default function BuildingsPage() {
           <DialogTrigger asChild><Button><Plus className="h-4 w-4" /> Add Building</Button></DialogTrigger>
           <DialogContent className="max-h-[90vh] overflow-y-auto">
             <DialogHeader><DialogTitle>Create Building</DialogTitle></DialogHeader>
-            <form onSubmit={(e) => { e.preventDefault(); setErrors({}); createMutation.mutate(form); }} className="space-y-4">
+            <form onSubmit={(e) => { e.preventDefault(); setErrors({}); createMutation.mutate({ ...form, buildingTypeId: toId(form.buildingTypeId) ?? undefined }); }} className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label>Building Type</Label>
-                  <Select value={form.buildingTypeId} onValueChange={(value) => setForm({ ...form, buildingTypeId: value })} required>
+                  <Select value={form.buildingTypeId === '' ? '' : String(form.buildingTypeId)} onValueChange={(value) => setForm({ ...form, buildingTypeId: value })} required>
                     <SelectTrigger><SelectValue placeholder="Select type" /></SelectTrigger>
-                    <SelectContent>{buildingTypes?.map((bt) => (<SelectItem key={bt.id} value={bt.id}>{bt.name}</SelectItem>))}</SelectContent>
+                    <SelectContent>{buildingTypes?.map((bt) => (<SelectItem key={bt.id} value={String(bt.id)}>{bt.name}</SelectItem>))}</SelectContent>
                   </Select>
                   {errors.buildingTypeId && <p className="text-sm text-red-500">{errors.buildingTypeId}</p>}
                 </div>
@@ -120,7 +119,7 @@ export default function BuildingsPage() {
 
       <div className="mb-4 relative max-w-sm">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-        <Input className="pl-9" placeholder="Search buildings..." value={search} onChange={(e) => setSearch(e.target.value)} />
+        <Input className="pl-9" placeholder="Search buildings..." value={pg.values.search} onChange={(e) => pg.setFilter('search', e.target.value)} />
       </div>
 
       {/* Card Grid */}
@@ -129,7 +128,7 @@ export default function BuildingsPage() {
       ) : items.length === 0 ? (
         <div className="text-center py-12 text-slate-400">No buildings yet</div>
       ) : (
-        <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+        <div className={`grid gap-4 grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 ${isFetching ? 'opacity-70' : '' }`}>
           {items.map((b) => (
             <div
               key={b.id}
@@ -172,6 +171,7 @@ export default function BuildingsPage() {
           ))}
         </div>
       )}
+      <Pagination pg={pg} pagination={pagination} loading={isFetching} />
 
       {/* Detail Dialog */}
       <Dialog open={detailOpen} onOpenChange={(v) => { setDetailOpen(v); if (!v) setSelectedId(null); }}>

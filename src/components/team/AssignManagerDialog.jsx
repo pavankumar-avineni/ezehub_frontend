@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { ErrorText, Field } from '@/components/inventory/common';
 import { EmployeeSelect } from '@/components/team/common';
 import { fieldErrors } from '@/lib/errors';
+import { toId, toIdList } from '@/lib/ids';
 
 /**
  * Change the account manager of one tenant, or of many (bulk). Choose "Unassigned" to clear it.
@@ -23,7 +24,7 @@ export default function AssignManagerDialog({ open, onOpenChange, tenantIds = []
 
   const m = useMutation({
     mutationFn: (body) => (bulk
-      ? api.post('/platform/tenants/bulk-assign', { tenantIds, ...body })
+      ? api.post('/platform/tenants/bulk-assign', { tenantIds: toIdList(tenantIds), ...body })
       : api.put(`/platform/tenants/${tenantIds[0]}/account-manager`, body)),
     onSuccess: (res) => {
       ['tenants', 'platform-tenant', 'assignment-history', 'employee-tenants', 'team-report', 'employee'].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
@@ -36,7 +37,7 @@ export default function AssignManagerDialog({ open, onOpenChange, tenantIds = []
 
   const submit = (e) => {
     e.preventDefault();
-    m.mutate({ accountManagerId: managerId || null, ...(reason.trim() && { reason: reason.trim() }) });
+    m.mutate({ accountManagerId: toId(managerId), ...(reason.trim() && { reason: reason.trim() }) });
   };
 
   return (
@@ -54,12 +55,12 @@ export default function AssignManagerDialog({ open, onOpenChange, tenantIds = []
         ) : (
           <form onSubmit={submit} className="space-y-4">
             <Field label="Account manager" error={errs.accountManagerId}>
-              <EmployeeSelect value={managerId} onChange={setManagerId} excludeIds={bulk || !currentManagerId ? [] : [currentManagerId]} emptyLabel="Unassigned (no account manager)" />
+              <EmployeeSelect value={managerId} onChange={setManagerId} excludeIds={bulk || !toId(currentManagerId) ? [] : [toId(currentManagerId)]} emptyLabel="Unassigned (no account manager)" />
             </Field>
             <Field label="Reason (optional)"><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
             <ErrorText error={m.error && !Object.keys(errs).length ? m.error : null} />
             <DialogFooter>
-              <Button type="submit" disabled={m.isPending}>{m.isPending ? 'Saving...' : managerId ? 'Assign' : 'Mark unassigned'}</Button>
+              <Button type="submit" disabled={m.isPending}>{m.isPending ? 'Saving...' : toId(managerId) ? 'Assign' : 'Mark unassigned'}</Button>
             </DialogFooter>
           </form>
         )}

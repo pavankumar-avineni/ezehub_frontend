@@ -1,35 +1,34 @@
 import { Fragment, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { useAllPages } from '@/hooks/useAllPages';
+import { usePagination } from '@/hooks/usePagination';
+import { usePagedQuery } from '@/hooks/usePagedQuery';
+import { Pagination } from '@/components/shared/Pagination';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import api from '@/lib/api';
 import { StatusBadge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { ErrorText, Field, NativeSelect, Pagination, formatDateTime } from '@/components/inventory/common';
+import { ErrorText, Field, NativeSelect, formatDateTime } from '@/components/inventory/common';
 import { EmployeeSelect, eventLabel, failureLabel, parseBrowser, personLabel } from '@/components/team/common';
 
-const PAGE_SIZE = 20;
-
 function useTenantOptions() {
-  return useQuery({
-    queryKey: ['tenant-options'],
-    queryFn: async () => (await api.get('/platform/tenants', { params: { limit: 100 } })).data.data,
-    staleTime: 60000,
-  });
+  return useAllPages('tenant-options', '/platform/tenants');
 }
 
-const clean = (obj) => Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== '' && v !== undefined && v !== null));
 // A date input value becomes an ISO range boundary.
 const fromIso = (d) => (d ? new Date(`${d}T00:00:00`).toISOString() : '');
 const toIso = (d) => (d ? new Date(`${d}T23:59:59.999`).toISOString() : '');
+// Date inputs hold YYYY-MM-DD; the API wants ISO range boundaries.
+const mapDates = (p) => ({ ...p, ...(p.from && { from: fromIso(p.from) }), ...(p.to && { to: toIso(p.to) }) });
 
 /** Activity log. `endpoint` defaults to the platform log; pass an employee endpoint to scope it. */
-export function ActivityTable({ endpoint = '/platform/audit-logs', scopeKey = 'all', showActorFilter = true }) {
-  const [filters, setFilters] = useState({ actorId: '', tenantId: '', event: '', from: '', to: '', search: '' });
-  const [page, setPage] = useState(1);
+export function ActivityTable({ endpoint = '/platform/audit-logs', scopeKey = 'all', showActorFilter = true, urlSync = true }) {
+  const pg = usePagination({ filters: { actorId: '', tenantId: '', event: '', from: '', to: '', search: '' }, urlSync });
+  const filters = pg.values;
   const [open, setOpen] = useState(null);
-  const set = (k) => (v) => { setFilters((f) => ({ ...f, [k]: v })); setPage(1); };
+  const set = (k) => (v) => pg.setFilter(k, v);
 
   const { data: events } = useQuery({
     queryKey: ['audit-events'],
@@ -38,13 +37,7 @@ export function ActivityTable({ endpoint = '/platform/audit-logs', scopeKey = 'a
   });
   const { data: tenants } = useTenantOptions();
 
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['audit-logs', scopeKey, filters, page],
-    queryFn: async () => (await api.get(endpoint, {
-      params: clean({ ...filters, from: fromIso(filters.from), to: toIso(filters.to), page, limit: PAGE_SIZE }),
-    })).data,
-  });
-  const rows = data?.data || [];
+  const { rows, pagination, isLoading, isFetching, error } = usePagedQuery(pg, { key: ['audit-logs', scopeKey], url: endpoint, mapParams: mapDates });
   const eventList = Array.isArray(events) ? events.map((e) => (typeof e === 'string' ? e : e.event || e.name)) : [];
 
   return (
@@ -114,25 +107,19 @@ export function ActivityTable({ endpoint = '/platform/audit-logs', scopeKey = 'a
               })}
           </TableBody>
         </Table>
-        <Pagination pagination={data?.meta?.pagination} onPage={setPage} />
+        <Pagination pg={pg} pagination={pagination} loading={isFetching} />
       </div>
     </div>
   );
 }
 
 /** Sign-in history. `endpoint` defaults to the platform history. */
-export function LoginHistoryTable({ endpoint = '/platform/login-history', scopeKey = 'all', showUserFilter = true }) {
-  const [filters, setFilters] = useState({ userId: '', success: '', from: '', to: '' });
-  const [page, setPage] = useState(1);
-  const set = (k) => (v) => { setFilters((f) => ({ ...f, [k]: v })); setPage(1); };
+export function LoginHistoryTable({ endpoint = '/platform/login-history', scopeKey = 'all', showUserFilter = true, urlSync = true }) {
+  const pg = usePagination({ filters: { userId: '', success: '', from: '', to: '' }, urlSync });
+  const filters = pg.values;
+  const set = (k) => (v) => pg.setFilter(k, v);
 
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['login-history', scopeKey, filters, page],
-    queryFn: async () => (await api.get(endpoint, {
-      params: clean({ ...filters, from: fromIso(filters.from), to: toIso(filters.to), page, limit: PAGE_SIZE }),
-    })).data,
-  });
-  const rows = data?.data || [];
+  const { rows, pagination, isLoading, isFetching, error } = usePagedQuery(pg, { key: ['login-history', scopeKey], url: endpoint, mapParams: mapDates });
 
   // Repeated failures for the same email within the loaded page.
   const failureCounts = useMemo(() => {
@@ -184,7 +171,7 @@ export function LoginHistoryTable({ endpoint = '/platform/login-history', scopeK
               })}
           </TableBody>
         </Table>
-        <Pagination pagination={data?.meta?.pagination} onPage={setPage} />
+        <Pagination pg={pg} pagination={pagination} loading={isFetching} />
       </div>
     </div>
   );

@@ -148,7 +148,7 @@ export function DashboardLayout() {
 
   const { data: unread } = useQuery({
     queryKey: ['notifications-unread'],
-    queryFn: async () => (await api.get('/tenant/notifications', { params: { limit: 1 } })).data.data?.unreadCount ?? 0,
+    queryFn: async () => (await api.get('/tenant/notifications', { params: { limit: 1 } })).data?.meta?.unreadCount ?? 0,
     enabled: !!user && !isPlatform,
     refetchInterval: 30000,
   });

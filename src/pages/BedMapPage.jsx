@@ -17,6 +17,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { usePermission } from '@/hooks/useFeature';
 import { errorMessage } from '@/lib/errors';
 import { toast } from '@/hooks/useToast';
+import { useAllPages } from '@/hooks/useAllPages';
+import { toId } from '@/lib/ids';
 
 export default function BedMapPage() {
   const [selectedBuilding, setSelectedBuilding] = useState('');
@@ -31,34 +33,35 @@ export default function BedMapPage() {
   const canTransfer = usePermission('residents:transfer');
   const canCheckout = usePermission('residents:checkout');
 
-  const { data: buildings, isLoading: bLoading } = useQuery({
-    queryKey: ['buildings-list'],
-    queryFn: async () => (await api.get('/tenant/buildings', { params: { limit: 100 } })).data.data,
-  });
+  const { data: buildings, isLoading: bLoading } = useAllPages('buildings-list', '/tenant/buildings');
 
   useEffect(() => {
     if (!selectedBuilding && buildings?.length > 0) {
-      setSelectedBuilding(buildings[0].id);
+      setSelectedBuilding(String(buildings[0].id));
     }
   }, [buildings, selectedBuilding]);
 
+  const buildingId = toId(selectedBuilding);
+
   const { data: bedMap, isLoading } = useQuery({
-    queryKey: ['bed-map', selectedBuilding],
-    queryFn: async () => (await api.get(`/tenant/bed-map/${selectedBuilding}`)).data.data,
-    enabled: !!selectedBuilding,
+    queryKey: ['bed-map', buildingId],
+    queryFn: async () => (await api.get(`/tenant/bed-map/${buildingId}`)).data.data,
+    enabled: buildingId !== null,
   });
 
-  const { data: residents } = useQuery({
-    queryKey: ['residents-for-assign'],
-    queryFn: async () => (await api.get('/tenant/residents', { params: { status: 'ACTIVE', limit: 200 } })).data.data,
-    enabled: !!selectedBed && !selectedBed.resident,
-  });
+  const { data: residents } = useAllPages(
+    'residents-for-assign',
+    '/tenant/residents',
+    { status: 'ACTIVE' },
+    { enabled: !!selectedBed && !selectedBed.resident, staleTime: 0 },
+  );
 
-  const { data: availableBeds } = useQuery({
-    queryKey: ['available-beds'],
-    queryFn: async () => (await api.get('/tenant/beds', { params: { status: 'AVAILABLE', limit: 200 } })).data.data,
-    enabled: !!selectedBed && !!selectedBed.resident && canTransfer,
-  });
+  const { data: availableBeds } = useAllPages(
+    'available-beds',
+    '/tenant/beds',
+    { status: 'AVAILABLE' },
+    { enabled: !!selectedBed && !!selectedBed.resident && canTransfer, staleTime: 0 },
+  );
 
   const refreshAll = () => {
     queryClient.invalidateQueries({ queryKey: ['bed-map'] });
@@ -68,7 +71,7 @@ export default function BedMapPage() {
   };
 
   const transferMutation = useMutation({
-    mutationFn: ({ residentId, toBedId }) => api.post(`/tenant/residents/${residentId}/transfer`, { toBedId }),
+    mutationFn: ({ residentId, toBedId }) => api.post(`/tenant/residents/${toId(residentId)}/transfer`, { toBedId: toId(toBedId) }),
     onSuccess: () => {
       refreshAll();
       setSelectedBed(null);
@@ -193,7 +196,7 @@ export default function BedMapPage() {
       />
 
       {/* Stats + Legend Strip */}
-      {selectedBuilding && bedMap && (
+      {buildingId !== null && bedMap && (
         <div className="glass-card mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 text-xs">
           <div className="flex flex-wrap items-center gap-4 font-medium tabular-nums">
             <span className="text-slate-600 dark:text-slate-300">Total: <strong>{summary.total}</strong></span>
@@ -216,7 +219,7 @@ export default function BedMapPage() {
         <div className="space-y-4">
           {[1, 2].map((i) => <Skeleton key={i} className="h-40 rounded-xl" />)}
         </div>
-      ) : !selectedBuilding ? (
+      ) : buildingId === null ? (
         <EmptyState
           icon={MapIcon}
           title="No property selected"
@@ -318,7 +321,7 @@ export default function BedMapPage() {
                         </NativeSelect>
                         <Button
                           variant="outline"
-                          disabled={!targetBedId || transferMutation.isPending}
+                          disabled={toId(targetBedId) === null || transferMutation.isPending}
                           onClick={() => transferMutation.mutate({ residentId: selectedBed.resident.id, toBedId: targetBedId })}
                         >
                           {transferMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRightLeft className="h-4 w-4" />}
@@ -372,7 +375,7 @@ export default function BedMapPage() {
                     <Button variant="outline" onClick={() => setSelectedBed(null)}>Cancel</Button>
                     <Button
                       onClick={() => transferMutation.mutate({ residentId: assignResident, toBedId: selectedBed.id })}
-                      disabled={!assignResident || transferMutation.isPending}
+                      disabled={toId(assignResident) === null || transferMutation.isPending}
                     >
                       {transferMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <User className="h-4 w-4" />}
                       Assign to Bed

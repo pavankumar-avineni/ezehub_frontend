@@ -14,11 +14,13 @@ import OwnerCard from '@/components/team/OwnerCard';
 import { NoAccessPage } from '@/components/team/common';
 import { useCan } from '@/hooks/useFeature';
 import { PERM } from '@/lib/permissions';
+import { toId } from '@/lib/ids';
 
 export const TENANT_NO_ACCESS = 'Tenant not found or not assigned to you.';
 
 export default function PlatformTenantDetailPage() {
-  const { id } = useParams();
+  const params = useParams();
+  const id = toId(params.id);
   const { can } = useCan();
   const canBilling = can(PERM.BILLING_READ);
   const canPricing = can(PERM.PRICING_MANAGE);
@@ -29,6 +31,7 @@ export default function PlatformTenantDetailPage() {
     queryKey: ['platform-tenant', id],
     queryFn: async () => (await api.get(`/platform/tenants/${id}`)).data.data,
     retry: false, // a 404 means "no access", never retry it
+    enabled: id !== null,
   });
   const pricing = useQuery({
     queryKey: ['admin-pricing', id],
@@ -43,7 +46,7 @@ export default function PlatformTenantDetailPage() {
     retry: false,
   });
 
-  if (tenant.error?.response?.status === 404) return <NoAccessPage message={TENANT_NO_ACCESS} />;
+  if (id === null || tenant.error?.response?.status === 404) return <NoAccessPage message={TENANT_NO_ACCESS} />;
   const t = tenant.data;
 
   return (

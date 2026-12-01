@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Upload, Trash2, FileText, ExternalLink, Eye, Loader2 } from 'lucide-react';
 import api from '@/lib/api';
 import { PageHeader } from '@/components/shared/PageHeader';
@@ -17,6 +17,10 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { TableSkeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { usePagination } from '@/hooks/usePagination';
+import { usePagedQuery } from '@/hooks/usePagedQuery';
+import { useAllPages } from '@/hooks/useAllPages';
+import { toId } from '@/lib/ids';
 import { formatDate } from '@/lib/utils';
 import { errorMessage } from '@/lib/errors';
 import { toast } from '@/hooks/useToast';
@@ -25,8 +29,7 @@ const ENTITY_TYPES = ['RESIDENT', 'BUILDING', 'STAFF', 'AGREEMENT', 'OTHER'];
 
 export default function DocumentsPage() {
   const [open, setOpen] = useState(false);
-  const [entityFilter, setEntityFilter] = useState('');
-  const [page, setPage] = useState(1);
+  const pg = usePagination({ filters: { entityType: '' } });
 
   const [name, setName] = useState('');
   const [entityType, setEntityType] = useState('RESIDENT');
@@ -36,19 +39,9 @@ export default function DocumentsPage() {
   const fileRef = useRef(null);
   const queryClient = useQueryClient();
 
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['documents', entityFilter, page],
-    queryFn: async () =>
-      (await api.get('/tenant/documents', {
-        params: { page, limit: 20, ...(entityFilter && { entityType: entityFilter }) },
-      })).data,
-  });
+  const { rows: documents, pagination, isLoading, isFetching, error } = usePagedQuery(pg, { key: 'documents', url: '/tenant/documents' });
 
-  const { data: residents } = useQuery({
-    queryKey: ['residents-list'],
-    queryFn: async () => (await api.get('/tenant/residents', { params: { limit: 200 } })).data.data,
-    enabled: open && entityType === 'RESIDENT',
-  });
+  const { data: residents = [] } = useAllPages('residents-list', '/tenant/residents', {}, { enabled: open && entityType === 'RESIDENT' });
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['documents'] });
 
@@ -76,8 +69,6 @@ export default function DocumentsPage() {
     onError: (e) => toast.error('Delete failed', errorMessage(e)),
   });
 
-  const documents = data?.data || [];
-
   const handleUpload = (e) => {
     e.preventDefault();
     const file = fileRef.current?.files?.[0];
@@ -86,7 +77,7 @@ export default function DocumentsPage() {
     formData.append('file', file);
     formData.append('name', name.trim() || file.name);
     formData.append('entityType', entityType);
-    if (entityType === 'RESIDENT' && residentId) formData.append('residentId', residentId);
+    if (entityType === 'RESIDENT' && toId(residentId) !== null) formData.append('residentId', String(toId(residentId)));
     uploadMutation.mutate(formData);
   };
 
@@ -104,7 +95,7 @@ export default function DocumentsPage() {
 
       <DataToolbar
         filters={
-          <NativeSelect value={entityFilter} onChange={(e) => { setEntityFilter(e.target.value); setPage(1); }} className="w-44">
+          <NativeSelect value={pg.values.entityType} onChange={(e) => pg.setFilter('entityType', e.target.value)} className="w-44">
             <option value="">All Categories</option>
             {ENTITY_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
           </NativeSelect>
@@ -123,7 +114,7 @@ export default function DocumentsPage() {
           action={<Button onClick={() => setOpen(true)}><Upload className="h-4 w-4" /> Upload Document</Button>}
         />
       ) : (
-        <Card className="overflow-hidden">
+        <Card className={`overflow-hidden ${isFetching ? 'opacity-70' : ''}`}>
           <Table>
             <TableHeader>
               <TableRow>
@@ -169,7 +160,7 @@ export default function DocumentsPage() {
               ))}
             </TableBody>
           </Table>
-          <Pagination pagination={data?.pagination} onPage={setPage} />
+          <Pagination pg={pg} pagination={pagination} loading={isFetching} />
         </Card>
       )}
 
@@ -192,7 +183,7 @@ export default function DocumentsPage() {
                 <Label>Link to Resident (Optional)</Label>
                 <NativeSelect value={residentId} onChange={(e) => setResidentId(e.target.value)}>
                   <option value="">General / Unlinked</option>
-                  {(residents || []).map((r) => (
+                  {residents.map((r) => (
                     <option key={r.id} value={r.id}>{r.firstName} {r.lastName} ({r.phone})</option>
                   ))}
                 </NativeSelect>

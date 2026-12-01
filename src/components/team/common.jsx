@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useAllPages } from '@/hooks/useAllPages';
 import { Copy, Check, ShieldOff } from 'lucide-react';
 import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { NativeSelect } from '@/components/inventory/common';
 import { useCan } from '@/hooks/useFeature';
+import { sameId } from '@/lib/ids';
 
 export const EMPLOYEE_STATUSES = ['ACTIVE', 'ON_LEAVE', 'EXITED'];
 export const EMPLOYMENT_TYPES = ['FULL_TIME', 'PART_TIME', 'CONTRACT', 'INTERN'];
@@ -58,14 +59,12 @@ export function RequirePermission({ any, children }) {
 /** All employees for dropdowns (active only by default). Needs platform:employees:read. */
 export function useEmployeeOptions({ activeOnly = true, enabled = true } = {}) {
   // activeOnly=false includes ON_LEAVE and EXITED employees (for filters and history).
-  return useQuery({
-    queryKey: ['employee-options', activeOnly],
-    queryFn: async () => (await api.get('/platform/employees', {
-      params: { limit: 100, sortBy: 'firstName', sortOrder: 'asc', ...(activeOnly && { status: 'ACTIVE' }) },
-    })).data.data,
-    enabled,
-    staleTime: 60000,
-  });
+  return useAllPages(
+    ['employee-options', activeOnly],
+    '/platform/employees',
+    { sortBy: 'firstName', sortOrder: 'asc', ...(activeOnly && { status: 'ACTIVE' }) },
+    { enabled }
+  );
 }
 
 /** Searchable employee select. Exited employees are never offered. */
@@ -75,7 +74,7 @@ export function EmployeeSelect({ value, onChange, excludeIds = [], emptyLabel = 
   const options = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return (data || [])
-      .filter((e) => !excludeIds.includes(e.id))
+      .filter((e) => !excludeIds.some((x) => sameId(x, e.id)))
       .filter((e) => !needle || `${fullName(e)} ${e.employeeCode} ${e.designation || ''}`.toLowerCase().includes(needle));
   }, [data, q, excludeIds]);
 
@@ -83,7 +82,7 @@ export function EmployeeSelect({ value, onChange, excludeIds = [], emptyLabel = 
   return (
     <div className="space-y-1.5">
       {(data || []).length > 8 && <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search employees..." className="h-9" />}
-      <NativeSelect value={value || ''} onChange={(e) => onChange(e.target.value)} disabled={disabled || isLoading} required={required}>
+      <NativeSelect value={value ? String(value) : ''} onChange={(e) => onChange(e.target.value)} disabled={disabled || isLoading} required={required}>
         {allowEmpty && <option value="">{isLoading ? 'Loading...' : emptyLabel}</option>}
         {!allowEmpty && <option value="" disabled>{isLoading ? 'Loading...' : emptyLabel}</option>}
         {options.map((e) => <option key={e.id} value={e.id}>{personLabel(e)}{e.designation ? ` · ${e.designation}` : ''}</option>)}

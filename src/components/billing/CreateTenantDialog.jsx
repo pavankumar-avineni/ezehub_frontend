@@ -11,6 +11,7 @@ import { toast } from '@/hooks/useToast';
 import { fieldErrors } from '@/lib/errors';
 import { useCan } from '@/hooks/useFeature';
 import { PERM } from '@/lib/permissions';
+import { toId } from '@/lib/ids';
 import { EmployeeSelect } from '@/components/team/common';
 import { formatINR, isCoreFeature } from '@/lib/features';
 
@@ -97,7 +98,7 @@ export default function CreateTenantDialog({ open, onOpenChange }) {
     const payload = {};
     Object.entries(form).forEach(([k, v]) => { if (typeof v === 'string' && v.trim() !== '') payload[k] = v.trim(); });
     // Only send what the admin changed. Omitted = platform defaults.
-    if (accountManagerId) payload.accountManagerId = accountManagerId;
+    if (toId(accountManagerId) !== null) payload.accountManagerId = toId(accountManagerId);
     if (customRate && rate !== '' && Number(rate) !== defaultRate) payload.ratePerBed = Number(rate);
     if (trialDays !== '' && Number(trialDays) !== Number(settings?.trialDays)) payload.trialDays = parseInt(trialDays, 10);
     if (featuresTouched) payload.features = features;

@@ -27,6 +27,7 @@ import { ErrorText, SectionTitle } from '@/components/inventory/common';
 import { errorMessage, fieldErrors } from '@/lib/errors';
 import { formatDate } from '@/lib/utils';
 import { toast } from '@/hooks/useToast';
+import { toId, sameId } from '@/lib/ids';
 
 const HIDDEN_PERMISSION_PREFIXES = ['tenants:', 'platform:'];
 const isAssignable = (p) => !HIDDEN_PERMISSION_PREFIXES.some((prefix) => (p.code || '').startsWith(prefix));
@@ -235,7 +236,7 @@ function SubAdminFormDialog({ open, onOpenChange, targetUser, roles, onNeedReadO
     setFormError('');
     if (!form.firstName.trim()) return setFormError('First name is required');
     if (!form.lastName.trim()) return setFormError('Last name is required');
-    if (!form.roleId) return setFormError('Select an IAM role');
+    if (!toId(form.roleId)) return setFormError('Select an IAM role');
     if (form.phone && !/^\d{10}$/.test(form.phone)) return setFormError('Phone number must be 10 digits');
     if (!isEdit && form.password.length < 8) return setFormError('Password must be at least 8 characters');
     if (isEdit && form.password && form.password.length < 8) return setFormError('New password must be at least 8 characters');
@@ -245,7 +246,7 @@ function SubAdminFormDialog({ open, onOpenChange, targetUser, roles, onNeedReadO
         firstName: form.firstName.trim(),
         lastName: form.lastName.trim(),
         phone: form.phone.trim() || undefined,
-        roleId: form.roleId,
+        roleId: toId(form.roleId),
         ...(form.password ? { password: form.password } : {}),
       });
     } else {
@@ -255,7 +256,7 @@ function SubAdminFormDialog({ open, onOpenChange, targetUser, roles, onNeedReadO
         email: form.email.trim(),
         phone: form.phone.trim() || undefined,
         password: form.password,
-        roleId: form.roleId,
+        roleId: toId(form.roleId),
       });
     }
   };
@@ -434,10 +435,10 @@ export default function RolesPage() {
   );
 
   const permIdsOf = (role) => role.permissions?.map((rp) => rp.permission?.id || rp.permissionId) || [];
-  const hasPermission = (role, permId) => permIdsOf(role).includes(permId);
+  const hasPermission = (role, permId) => permIdsOf(role).some((id) => sameId(id, permId));
 
   const togglePermission = (role, permId) => {
-    const current = permIdsOf(role);
+    const current = permIdsOf(role).map(toId).filter((id) => id !== null);
     const hidden = new Set((permissions || []).filter((p) => !isAssignable(p)).map((p) => p.id));
     const next = (current.includes(permId) ? current.filter((id) => id !== permId) : [...current, permId]).filter((id) => !hidden.has(id));
     updatePermsMutation.mutate({ roleId: role.id, permissionIds: next });
@@ -662,9 +663,9 @@ export default function RolesPage() {
                 </TableHeader>
                 <TableBody>
                   {iamUsers.map((u) => {
-                    const matchedRole = (roles || []).find((r) => r.id === (u.roleId || u.role?.id));
+                    const matchedRole = (roles || []).find((r) => sameId(r.id, u.roleId || u.role?.id));
                     const ro = isReadOnlyRole(matchedRole);
-                    const isSelf = u.id === currentUserId;
+                    const isSelf = sameId(u.id, currentUserId);
                     return (
                       <TableRow key={u.id}>
                         <TableCell>

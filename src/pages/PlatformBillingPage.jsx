@@ -17,6 +17,12 @@ import { formatDate } from '@/lib/utils';
 import { formatINR } from '@/lib/features';
 import { useCan } from '@/hooks/useFeature';
 import { PERM } from '@/lib/permissions';
+import { toId } from '@/lib/ids';
+import { useAllPages } from '@/hooks/useAllPages';
+import { usePagination } from '@/hooks/usePagination';
+import { usePagedQuery } from '@/hooks/usePagedQuery';
+import { Pagination } from '@/components/shared/Pagination';
+import { cn } from '@/lib/utils';
 import { ErrorText, NativeSelect } from '@/components/inventory/common';
 import { InvoiceDetail, ReadOnlyNote } from '@/components/billing/shared';
 import GenerateInvoiceDialog from '@/components/billing/GenerateInvoiceDialog';
@@ -25,7 +31,7 @@ export default function PlatformBillingPage() {
   const { can } = useCan();
   const canManage = can(PERM.BILLING_MANAGE); // generate, confirm, reject, hold
   const canDismiss = can(PERM.TENANTS_DELETE);
-  const [selectedTenantId, setSelectedTenantId] = useState('');
+  const [selectedTenantId, setSelectedTenantId] = useState(null);
   const [rejectDialog, setRejectDialog] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
   const [generateOpen, setGenerateOpen] = useState(false);
@@ -39,18 +45,13 @@ export default function PlatformBillingPage() {
     enabled: can(PERM.ANALYTICS) && can(PERM.VIEW_ALL_TENANTS),
   });
 
-  const { data: tenants } = useQuery({
-    queryKey: ['tenants-for-billing'],
-    queryFn: async () => (await api.get('/platform/tenants', { params: { limit: 200 } })).data.data,
+  const { data: tenants = [] } = useAllPages('tenants-for-billing', '/platform/tenants');
+  const pg = usePagination({ urlSync: false });
+  const { rows: invoices, pagination, isLoading, isFetching, error: invoicesError } = usePagedQuery(pg, {
+    key: ['tenant-invoices', selectedTenantId],
+    url: `/subscription/admin/invoices/${selectedTenantId}`,
+    enabled: selectedTenantId !== null,
   });
-
-  const { data: invoices, isLoading, error: invoicesError } = useQuery({
-    queryKey: ['tenant-invoices', selectedTenantId],
-    queryFn: async () => (await api.get(`/subscription/admin/invoices/${selectedTenantId}`)).data.data,
-    enabled: !!selectedTenantId,
-    retry: false,
-  });
-
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ['tenant-invoices'] });
     queryClient.invalidateQueries({ queryKey: ['subscription-analytics'] });
@@ -93,15 +94,15 @@ export default function PlatformBillingPage() {
       <div className="mb-6">
         <Label className="mb-2 block">Select Tenant</Label>
         <div className="flex flex-wrap gap-3">
-          <NativeSelect className="flex-1 min-w-[16rem]" value={selectedTenantId} onChange={(e) => { setSelectedTenantId(e.target.value); setExpanded(null); }}>
+          <NativeSelect className="flex-1 min-w-[16rem]" value={selectedTenantId ?? ''} onChange={(e) => { setSelectedTenantId(toId(e.target.value)); setExpanded(null); pg.reset(); }}>
             <option value="">Choose a tenant...</option>
-            {(tenants || []).map((t) => (
+            {tenants.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name} ({t.status}){t.billing ? ` — ${formatINR(t.billing.ratePerBed)}/bed, ${t.billing.billableBeds} beds` : ''}
               </option>
             ))}
           </NativeSelect>
-          {selectedTenantId && (
+          {selectedTenantId !== null && (
             <>
               <Button variant="outline" asChild><Link to={`/tenants/${selectedTenantId}`}>Billing & Features</Link></Button>
               {canManage && (
@@ -124,8 +125,8 @@ export default function PlatformBillingPage() {
         </div>
       </div>
 
-      {selectedTenantId && (
-        <div className="glass-card overflow-hidden">
+      {selectedTenantId !== null && (
+        <div className={cn('glass-card overflow-hidden', isFetching && !isLoading && 'opacity-70')}>
           <Table>
             <TableHeader>
               <TableRow>
@@ -134,7 +135,7 @@ export default function PlatformBillingPage() {
             </TableHeader>
             <TableBody>
               {isLoading ? <TableRow><TableCell colSpan={8} className="text-center py-8 text-slate-400">Loading...</TableCell></TableRow>
-                : !invoices?.length ? <TableRow><TableCell colSpan={8} className="text-center py-8 text-slate-400">No invoices. Generate one above.</TableCell></TableRow>
+                : invoices.length === 0 ? <TableRow><TableCell colSpan={8} className="text-center py-8 text-slate-400">No invoices. Generate one above.</TableCell></TableRow>
                 : invoices.map((inv) => {
                   const open = expanded === inv.id;
                   const legacy = !inv.lineItems?.length;
@@ -170,6 +171,7 @@ export default function PlatformBillingPage() {
                 })}
             </TableBody>
           </Table>
+          <Pagination pg={pg} pagination={pagination} loading={isFetching} />
         </div>
       )}
 
@@ -196,7 +198,7 @@ export default function PlatformBillingPage() {
         description="This immediately closes the selected tenant's billing account and revokes write access."
         confirmText="Dismiss Tenant"
         loading={dismissMutation.isPending}
-        onConfirm={() => selectedTenantId && dismissMutation.mutate(selectedTenantId)}
+        onConfirm={() => selectedTenantId !== null && dismissMutation.mutate(selectedTenantId)}
       />
     </div>
   );
