@@ -1,7 +1,8 @@
 import axios from 'axios';
-import { useAuthStore } from '@/stores/authStore';
+import { useAuthStore, AUTH_STORAGE_KEY } from '@/stores/authStore';
 import { useFeatureStore } from '@/stores/featureStore';
 import { isFeatureLockedError, lockedFeatureCode, isPasswordChangeRequired } from '@/lib/errors';
+import { numberifyIds } from '@/lib/ids';
 
 export const LOGIN_MESSAGE_KEY = 'ezehub-login-message';
 
@@ -35,7 +36,7 @@ function parseJwtExp(token) {
 
 function readLatestPersistedTokens() {
   try {
-    const raw = localStorage.getItem('ezehub-tenant-auth');
+    const raw = localStorage.getItem(AUTH_STORAGE_KEY);
     if (!raw) return null;
     const state = JSON.parse(raw)?.state;
     return state?.refreshToken ? state : null;
@@ -103,6 +104,10 @@ api.interceptors.request.use(async (config) => {
     }
   }
   if (token) config.headers.Authorization = `Bearer ${token}`;
+  // Ids are numbers now: numeric strings under id keys (buildingId, itemIds[] ...) go out as numbers.
+  if (config.data && typeof config.data === 'object' && !(config.data instanceof FormData) && !(config.data instanceof Blob)) {
+    config.data = numberifyIds(config.data);
+  }
   return config;
 });
 

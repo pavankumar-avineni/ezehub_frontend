@@ -1,4 +1,8 @@
 import { useState } from 'react';
+import { usePagination } from '@/hooks/usePagination';
+import { usePagedQuery } from '@/hooks/usePagedQuery';
+import { useAllPages } from '@/hooks/useAllPages';
+import { toId } from '@/lib/ids';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { MessageSquare, Send, Loader2 } from 'lucide-react';
 import api from '@/lib/api';
@@ -26,11 +30,8 @@ export default function ComplaintsPage() {
   const hasStaff = useFeature(FEATURE.STAFF);
   const canManage = usePermission('complaints:manage');
 
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [priorityFilter, setPriorityFilter] = useState('');
-  const [buildingFilter, setBuildingFilter] = useState('');
-  const [page, setPage] = useState(1);
+  const pg = usePagination({ filters: { search: '', status: '', priority: '', buildingId: '' }, limit: 20, debounce: ['search'] });
+  const { search, status: statusFilter, priority: priorityFilter, buildingId: buildingFilter } = pg.values;
 
   const [selectedId, setSelectedId] = useState(null);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -39,31 +40,11 @@ export default function ComplaintsPage() {
   const [commentText, setCommentText] = useState('');
   const queryClient = useQueryClient();
 
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['complaints', search, statusFilter, priorityFilter, buildingFilter, page],
-    queryFn: async () =>
-      (await api.get('/tenant/complaints', {
-        params: {
-          page,
-          limit: 20,
-          ...(search && { search }),
-          ...(statusFilter && { status: statusFilter }),
-          ...(priorityFilter && { priority: priorityFilter }),
-          ...(buildingFilter && { buildingId: buildingFilter }),
-        },
-      })).data,
-  });
+  const { rows: items, pagination, isLoading, isFetching, error } = usePagedQuery(pg, { key: 'complaints', url: '/tenant/complaints' });
 
-  const { data: buildings } = useQuery({
-    queryKey: ['buildings-list'],
-    queryFn: async () => (await api.get('/tenant/buildings', { params: { limit: 100 } })).data.data,
-  });
+  const { data: buildings = [] } = useAllPages('buildings-list', '/tenant/buildings');
 
-  const { data: staffList } = useQuery({
-    queryKey: ['staff-list'],
-    queryFn: async () => (await api.get('/tenant/staff', { params: { limit: 100 } })).data.data,
-    enabled: hasStaff && detailOpen && canManage,
-  });
+  const { data: staffList = [] } = useAllPages('staff-list', '/tenant/staff', {}, { enabled: hasStaff && detailOpen && canManage });
 
   const { data: detailData, isLoading: detailLoading } = useQuery({
     queryKey: ['complaint-detail', selectedId],
@@ -106,8 +87,6 @@ export default function ComplaintsPage() {
     onError: (err) => toast.error('Failed to add comment', errorMessage(err)),
   });
 
-  const items = data?.data || [];
-
   return (
     <div>
       <PageHeader
@@ -117,26 +96,26 @@ export default function ComplaintsPage() {
 
       <DataToolbar
         search={search}
-        onSearchChange={(v) => { setSearch(v); setPage(1); }}
+        onSearchChange={(v) => pg.setFilter('search', v)}
         searchPlaceholder="Search complaint title or description..."
         filters={
           <>
-            <NativeSelect value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }} className="w-36">
+            <NativeSelect value={statusFilter} onChange={(e) => pg.setFilter('status', e.target.value)} className="w-36">
               <option value="">All Statuses</option>
               {['OPEN', 'ASSIGNED', 'IN_PROGRESS', 'RESOLVED', 'CLOSED', 'REJECTED'].map((s) => (
                 <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>
               ))}
             </NativeSelect>
-            <NativeSelect value={priorityFilter} onChange={(e) => { setPriorityFilter(e.target.value); setPage(1); }} className="w-36">
+            <NativeSelect value={priorityFilter} onChange={(e) => pg.setFilter('priority', e.target.value)} className="w-36">
               <option value="">All Priorities</option>
               {['LOW', 'MEDIUM', 'HIGH', 'URGENT'].map((p) => (
                 <option key={p} value={p}>{p}</option>
               ))}
             </NativeSelect>
-            {(buildings || []).length > 1 && (
-              <NativeSelect value={buildingFilter} onChange={(e) => { setBuildingFilter(e.target.value); setPage(1); }} className="w-40">
+            {buildings.length > 1 && (
+              <NativeSelect value={buildingFilter} onChange={(e) => pg.setFilter('buildingId', e.target.value)} className="w-40">
                 <option value="">All Buildings</option>
-                {(buildings || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                {buildings.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
               </NativeSelect>
             )}
           </>
@@ -154,7 +133,7 @@ export default function ComplaintsPage() {
           description={search || statusFilter ? 'No tickets match the current filters.' : 'Complaints submitted from the Resident mobile app will appear here.'}
         />
       ) : (
-        <Card className="overflow-hidden">
+        <Card className={`overflow-hidden ${isFetching ? 'opacity-70' : ''}`}>
           <Table>
             <TableHeader>
               <TableRow>
@@ -191,7 +170,7 @@ export default function ComplaintsPage() {
               ))}
             </TableBody>
           </Table>
-          <Pagination pagination={data?.pagination} onPage={setPage} />
+          <Pagination pg={pg} pagination={pagination} loading={isFetching} />
         </Card>
       )}
 
@@ -238,14 +217,14 @@ export default function ComplaintsPage() {
                   <div className="flex flex-col sm:flex-row gap-2">
                     <NativeSelect value={selectedStaffId} onChange={(e) => setSelectedStaffId(e.target.value)} className="flex-1">
                       <option value="">Select staff member...</option>
-                      {(staffList || []).map((s) => (
+                      {staffList.map((s) => (
                         <option key={s.id} value={s.id}>{s.firstName} {s.lastName} ({s.role?.name || s.department})</option>
                       ))}
                     </NativeSelect>
                     <Button
                       size="sm"
-                      disabled={!selectedStaffId || assignMutation.isPending}
-                      onClick={() => assignMutation.mutate({ id: selectedId, assignedStaffId: selectedStaffId })}
+                      disabled={!toId(selectedStaffId) || assignMutation.isPending}
+                      onClick={() => assignMutation.mutate({ id: selectedId, assignedStaffId: toId(selectedStaffId) })}
                     >
                       {assignMutation.isPending ? 'Assigning...' : 'Assign'}
                     </Button>
@@ -298,7 +277,7 @@ export default function ComplaintsPage() {
                     detailData.comments.map((cm) => (
                       <div key={cm.id} className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 px-3 py-2 text-xs">
                         <div className="flex justify-between text-slate-400 mb-1">
-                          <span className="font-semibold text-slate-600 dark:text-slate-300">{cm.userType}</span>
+                          <span className="font-semibold text-slate-600 dark:text-slate-300">{cm.authorType || cm.userType}</span>
                           <span>{formatDateTime(cm.createdAt)}</span>
                         </div>
                         <p className="text-slate-800 dark:text-slate-200">{cm.comment}</p>

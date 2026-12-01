@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { useAllPages } from '@/hooks/useAllPages';
 import api from '@/lib/api';
 import { errorMessage } from '@/lib/errors';
-import { Button } from '@/components/ui/button';
+import { toId } from '@/lib/ids';
+import { Pagination } from '@/components/shared/Pagination';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 
@@ -64,28 +65,17 @@ export function useInvalidateInventory() {
     });
 }
 
+// Dropdown lists: every row of the paginated list (limit=100, keeps loading while hasNext).
 export function useBuildings() {
-  return useQuery({
-    queryKey: ['buildings-list'],
-    queryFn: async () => (await api.get('/tenant/buildings', { params: { limit: 100 } })).data.data,
-  });
+  return useAllPages('buildings-list', '/tenant/buildings');
 }
 
 export function useRooms(buildingId, enabled = true) {
-  return useQuery({
-    queryKey: ['rooms-by-building', buildingId || 'all'],
-    queryFn: async () =>
-      (await api.get('/tenant/rooms', { params: { limit: 200, ...(buildingId && { buildingId }) } })).data.data,
-    enabled,
-  });
+  return useAllPages(['rooms-by-building', buildingId || 'all'], '/tenant/rooms', buildingId ? { buildingId } : {}, { enabled });
 }
 
 export function useResidents(enabled = true) {
-  return useQuery({
-    queryKey: ['residents-list'],
-    queryFn: async () => (await api.get('/tenant/residents', { params: { limit: 200, status: 'ACTIVE' } })).data.data,
-    enabled,
-  });
+  return useAllPages('residents-list', '/tenant/residents', { status: 'ACTIVE' }, { enabled });
 }
 
 export function useInventoryCategories() {
@@ -100,11 +90,12 @@ export const personName = (p) => (p ? `${p.firstName || ''} ${p.lastName || ''}`
 export const label = (v) => (v ? String(v).replace(/_/g, ' ') : '-');
 
 /** Drop empty strings/undefined, convert numeric fields. */
-export function cleanPayload(form, { numberFields = [], intFields = [] } = {}) {
+export function cleanPayload(form, { numberFields = [], intFields = [], idFields = [] } = {}) {
   const out = {};
   Object.entries(form).forEach(([k, v]) => {
     if (v === '' || v === undefined || v === null) return;
-    if (numberFields.includes(k)) out[k] = Number(v);
+    if (idFields.includes(k)) { const id = toId(v); if (id !== null) out[k] = id; }
+    else if (numberFields.includes(k)) out[k] = Number(v);
     else if (intFields.includes(k)) out[k] = parseInt(v, 10);
     else out[k] = typeof v === 'string' ? v.trim() : v;
   });
@@ -127,24 +118,9 @@ export function downloadBlob(blob, filename) {
   URL.revokeObjectURL(url);
 }
 
-export function Pagination({ pagination, onPage }) {
-  if (!pagination || pagination.totalPages <= 1) return null;
-  return (
-    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3 border-t border-slate-200/80 dark:border-slate-800">
-      <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-        Page {pagination.page} of {pagination.totalPages} · {pagination.total} total
-      </p>
-      <div className="flex gap-2">
-        <Button variant="outline" size="sm" disabled={!pagination.hasPrev} onClick={() => onPage(pagination.page - 1)}>
-          <ChevronLeft className="h-4 w-4" /> Prev
-        </Button>
-        <Button variant="outline" size="sm" disabled={!pagination.hasNext} onClick={() => onPage(pagination.page + 1)}>
-          Next <ChevronRight className="h-4 w-4" />
-        </Button>
-      </div>
-    </div>
-  );
-}
+// Shared pagination control (page size, "Showing a-b of total", prev/next). Kept exported here
+// because many screens already import it from this module.
+export { Pagination };
 
 export function TabBar({ tabs, value, onChange }) {
   return (

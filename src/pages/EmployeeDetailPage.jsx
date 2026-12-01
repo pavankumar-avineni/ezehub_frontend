@@ -6,32 +6,35 @@ import api from '@/lib/api';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { StatusBadge } from '@/components/ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { CodeChip, DetailField, ErrorText, Pagination, SectionTitle, TabBar, formatDateTime } from '@/components/inventory/common';
+import { CodeChip, DetailField, ErrorText, SectionTitle, TabBar, formatDateTime } from '@/components/inventory/common';
 import { NoAccessPage, fullName } from '@/components/team/common';
 import { ActivityTable, LoginHistoryTable } from '@/components/team/Logs';
 import EmployeeActions from '@/components/team/EmployeeActions';
 import { useCan } from '@/hooks/useFeature';
+import { usePagination } from '@/hooks/usePagination';
+import { usePagedQuery } from '@/hooks/usePagedQuery';
+import { Pagination } from '@/components/shared/Pagination';
+import { toId } from '@/lib/ids';
 import { PERM } from '@/lib/permissions';
 import { formatDate } from '@/lib/utils';
 import { formatINR } from '@/lib/features';
 import { cn } from '@/lib/utils';
 
 function EmployeeTenants({ id }) {
-  const [relation, setRelation] = useState('managed');
-  const [page, setPage] = useState(1);
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['employee-tenants', id, relation, page],
-    queryFn: async () => (await api.get(`/platform/employees/${id}/tenants`, { params: { relation, page, limit: 20 } })).data,
+  const pg = usePagination({ filters: { relation: 'managed' }, urlSync: false });
+  const relation = pg.filters.relation;
+  const { rows, pagination, isLoading, isFetching, error } = usePagedQuery(pg, {
+    key: ['employee-tenants', id],
+    url: `/platform/employees/${id}/tenants`,
   });
-  const rows = data?.data || [];
   return (
     <div className="space-y-4">
       <TabBar
         tabs={[{ value: 'managed', label: 'Maintains' }, { value: 'created', label: 'Created' }, { value: 'all', label: 'All' }]}
-        value={relation} onChange={(v) => { setRelation(v); setPage(1); }}
+        value={relation} onChange={(v) => pg.setFilter('relation', v)}
       />
       <ErrorText error={error} />
-      <div className="glass-card overflow-hidden">
+      <div className={cn('glass-card overflow-hidden', isFetching && !isLoading && 'opacity-70')}>
         <Table>
           <TableHeader><TableRow><TableHead>Tenant</TableHead><TableHead>Status</TableHead><TableHead>Subscription</TableHead><TableHead>Rate / bed</TableHead><TableHead>Relation</TableHead><TableHead>Created</TableHead></TableRow></TableHeader>
           <TableBody>
@@ -49,7 +52,7 @@ function EmployeeTenants({ id }) {
               ))}
           </TableBody>
         </Table>
-        <Pagination pagination={data?.meta?.pagination} onPage={setPage} />
+        <Pagination pg={pg} pagination={pagination} loading={isFetching} />
       </div>
     </div>
   );
@@ -148,13 +151,16 @@ function Overview({ e }) {
 }
 
 export default function EmployeeDetailPage() {
-  const { id } = useParams();
+  const params = useParams();
+  const id = toId(params.id);
   const { can } = useCan();
   const [tab, setTab] = useState('overview');
   const { data: e, isLoading, error } = useQuery({
     queryKey: ['employee', id],
     queryFn: async () => (await api.get(`/platform/employees/${id}`)).data.data,
+    enabled: id !== null,
   });
+  if (id === null) return <NoAccessPage message="Employee not found." />;
 
   if (error?.response?.status === 404) return <NoAccessPage message="Employee not found." />;
   const tabs = [
@@ -188,8 +194,8 @@ export default function EmployeeDetailPage() {
             <div className="glass-card p-6">
               {tab === 'overview' && <Overview e={e} />}
               {tab === 'tenants' && <EmployeeTenants id={id} />}
-              {tab === 'activity' && <ActivityTable endpoint={`/platform/employees/${id}/activity`} scopeKey={id} showActorFilter={false} />}
-              {tab === 'signins' && <LoginHistoryTable endpoint={`/platform/employees/${id}/logins`} scopeKey={id} showUserFilter={false} />}
+              {tab === 'activity' && <ActivityTable endpoint={`/platform/employees/${id}/activity`} scopeKey={id} showActorFilter={false} urlSync={false} />}
+              {tab === 'signins' && <LoginHistoryTable endpoint={`/platform/employees/${id}/logins`} scopeKey={id} showUserFilter={false} urlSync={false} />}
               {tab === 'access' && <AccessTab employee={e} />}
             </div>
           </div>

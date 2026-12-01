@@ -24,6 +24,10 @@ import { useMyFeatures } from '@/components/shared/LockedFeature';
 import { useMySubscription } from '@/components/shared/TrialBanner';
 import { errorMessage } from '@/lib/errors';
 import { toast } from '@/hooks/useToast';
+import { toId } from '@/lib/ids';
+import { usePagination } from '@/hooks/usePagination';
+import { usePagedQuery } from '@/hooks/usePagedQuery';
+import { Pagination } from '@/components/shared/Pagination';
 
 export default function SubscriptionPage() {
   const [payDialog, setPayDialog] = useState(false);
@@ -36,6 +40,11 @@ export default function SubscriptionPage() {
 
   const { data, isLoading, error } = useMySubscription();
   const { data: featureData } = useMyFeatures();
+  const invPg = usePagination({ prefix: 'inv_', limit: 10 });
+  const { rows: invoiceRows, pagination: invPagination, isLoading: invLoading, isFetching: invFetching, error: invError } = usePagedQuery(invPg, {
+    key: 'my-invoices',
+    url: '/subscription/my/invoices',
+  });
 
   useEffect(() => {
     refreshEnabledFeatures();
@@ -53,6 +62,7 @@ export default function SubscriptionPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['my-subscription'] });
+      queryClient.invalidateQueries({ queryKey: ['my-invoices'] });
       setPayDialog(false);
       setTransactionId('');
       setProofFile(null);
@@ -74,7 +84,7 @@ export default function SubscriptionPage() {
         setPayError('Online payment gateway is unavailable. Please use UPI proof upload or reload the page.');
         return;
       }
-      const { data: orderData } = await api.post('/payment/subscription/create-order', { invoiceId: invoice.id });
+      const { data: orderData } = await api.post('/payment/subscription/create-order', { invoiceId: toId(invoice.id) });
       const order = orderData.data;
       const rzp = new window.Razorpay({
         key: order.keyId,
@@ -89,9 +99,10 @@ export default function SubscriptionPage() {
               razorpay_order_id: response.razorpay_order_id,
               razorpay_payment_id: response.razorpay_payment_id,
               razorpay_signature: response.razorpay_signature,
-              invoiceId: invoice.id,
+              invoiceId: toId(invoice.id),
             });
             queryClient.invalidateQueries({ queryKey: ['my-subscription'] });
+            queryClient.invalidateQueries({ queryKey: ['my-invoices'] });
             toast.success('Payment verified!', 'Your subscription has been extended.');
           } catch {
             toast.error('Verification failed', 'If money was debited, contact support with your payment reference.');
@@ -278,9 +289,12 @@ export default function SubscriptionPage() {
         <CardHeader className="pb-3">
           <CardTitle>Invoice History</CardTitle>
         </CardHeader>
-        {isLoading ? (
+        {invError && <div className="px-6 pb-3"><FormAlert error={invError} /></div>}
+        {invLoading ? (
           <TableSkeleton rows={4} cols={5} />
         ) : (
+          <>
+          <div className={invFetching ? 'opacity-70' : ''}>
           <Table>
             <TableHeader>
               <TableRow>
@@ -293,12 +307,12 @@ export default function SubscriptionPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {invoices.length === 0 ? (
+              {invoiceRows.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={6} className="text-center py-8 text-slate-400">No invoices generated yet</TableCell>
                 </TableRow>
               ) : (
-                invoices.map((inv) => {
+                invoiceRows.map((inv) => {
                   const open = expanded === inv.id;
                   return (
                     <Fragment key={inv.id}>
@@ -323,6 +337,9 @@ export default function SubscriptionPage() {
               )}
             </TableBody>
           </Table>
+          </div>
+          <Pagination pg={invPg} pagination={invPagination} loading={invFetching} />
+          </>
         )}
       </Card>
 
@@ -350,7 +367,7 @@ export default function SubscriptionPage() {
             <Button
               onClick={() => {
                 if (!transactionId.trim()) return;
-                payMutation.mutate({ invoiceId: selectedInvoice.id, transactionId: transactionId.trim(), file: proofFile });
+                payMutation.mutate({ invoiceId: toId(selectedInvoice?.id), transactionId: transactionId.trim(), file: proofFile });
               }}
               disabled={!transactionId.trim() || payMutation.isPending}
             >

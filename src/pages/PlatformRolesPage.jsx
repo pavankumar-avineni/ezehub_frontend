@@ -11,6 +11,7 @@ import { fieldErrors } from '@/lib/errors';
 import { useAuthStore } from '@/stores/authStore';
 import { has } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
+import { toIdList } from '@/lib/ids';
 
 function usePermissionCatalog() {
   return useQuery({
@@ -78,7 +79,7 @@ function RoleFormDialog({ open, onOpenChange, role, catalog }) {
   const submit = (e) => {
     e.preventDefault();
     const body = { name: form.name.trim(), ...(form.description.trim() ? { description: form.description.trim() } : isEdit ? { description: '' } : {}) };
-    m.mutate(isEdit ? body : { ...body, permissionIds: perms });
+    m.mutate(isEdit ? body : { ...body, permissionIds: toIdList(perms) });
   };
   const unchanged = isEdit && form.name.trim() === role.name && form.description.trim() === (role.description || '');
 
@@ -114,7 +115,7 @@ function RoleCard({ role, catalog, onRename, onDelete }) {
   useEffect(() => { setSelected(original); }, [original]);
 
   const m = useMutation({
-    mutationFn: (permissionIds) => api.put(`/platform/roles/${role.id}/permissions`, { permissionIds }),
+    mutationFn: (permissionIds) => api.put(`/platform/roles/${role.id}/permissions`, { permissionIds: toIdList(permissionIds) }),
     onSuccess: (res) => { setResult(res.data.data); queryClient.invalidateQueries({ queryKey: ['platform-roles'] }); queryClient.invalidateQueries({ queryKey: ['employee'] }); },
   });
   const dirty = selected.length !== original.length || selected.some((id) => !original.includes(id));

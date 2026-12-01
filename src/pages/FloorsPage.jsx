@@ -2,6 +2,11 @@ import { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, Search, Building2, Layers, DoorOpen, Trash2 } from 'lucide-react';
 import api from '@/lib/api';
+import { usePagination } from '@/hooks/usePagination';
+import { usePagedQuery } from '@/hooks/usePagedQuery';
+import { useAllPages } from '@/hooks/useAllPages';
+import { Pagination } from '@/components/shared/Pagination';
+import { toId, sameId } from '@/lib/ids';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -19,7 +24,7 @@ function DetailField({ label, value }) {
 }
 
 export default function FloorsPage() {
-  const [search, setSearch] = useState('');
+  const pg = usePagination({ filters: { search: '' }, limit: 20, debounce: ['search'] });
   const [open, setOpen] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -27,20 +32,14 @@ export default function FloorsPage() {
   const [errors, setErrors] = useState({});
   const queryClient = useQueryClient();
 
-  const { data: buildings } = useQuery({
-    queryKey: ['buildings'],
-    queryFn: async () => (await api.get('/tenant/buildings')).data.data,
-  });
+  const { data: buildings } = useAllPages('buildings', '/tenant/buildings');
 
-  const { data: floors, isLoading } = useQuery({
-    queryKey: ['floors', search],
-    queryFn: async () => (await api.get('/tenant/floors', { params: { search, limit: 50 } })).data,
-  });
+  const { rows: items, pagination, isLoading, isFetching } = usePagedQuery(pg, { key: 'floors', url: '/tenant/floors' });
 
   const { data: detailData, isLoading: detailLoading } = useQuery({
     queryKey: ['floor-detail', selectedId],
     queryFn: async () => (await api.get(`/tenant/floors/${selectedId}`)).data.data,
-    enabled: !!selectedId,
+    enabled: selectedId !== null,
   });
 
   const createMutation = useMutation({
@@ -65,14 +64,12 @@ export default function FloorsPage() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['floors'] }),
   });
 
-  const items = floors?.data || [];
-
   // Group floors by building
   const groupedFloors = useMemo(() => {
     const groups = {};
     items.forEach((f) => {
       const buildingName = f.building?.name || 'Unknown Building';
-      const buildingId = f.building?.id || 'unknown';
+      const buildingId = f.building?.id ?? 'unknown';
       if (!groups[buildingId]) {
         groups[buildingId] = { name: buildingName, floors: [] };
       }
@@ -85,7 +82,7 @@ export default function FloorsPage() {
     e.preventDefault();
     setErrors({});
     const payload = {
-      buildingId: form.buildingId,
+      buildingId: toId(form.buildingId),
       name: form.name.trim(),
       number: parseInt(form.number, 10),
     };
@@ -111,9 +108,9 @@ export default function FloorsPage() {
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2 col-span-2">
                   <Label>Building</Label>
-                  <Select value={form.buildingId} onValueChange={(value) => setForm({ ...form, buildingId: value })}>
+                  <Select value={form.buildingId === '' ? '' : String(form.buildingId)} onValueChange={(value) => setForm({ ...form, buildingId: value })}>
                     <SelectTrigger><SelectValue placeholder="Select building" /></SelectTrigger>
-                    <SelectContent>{buildings?.map((b) => (<SelectItem key={b.id} value={b.id}>{b.name} ({b.code})</SelectItem>))}</SelectContent>
+                    <SelectContent>{buildings?.map((b) => (<SelectItem key={b.id} value={String(b.id)}>{b.name} ({b.code})</SelectItem>))}</SelectContent>
                   </Select>
                   {errors.buildingId && <p className="text-sm text-red-500">{errors.buildingId}</p>}
                 </div>
@@ -139,7 +136,7 @@ export default function FloorsPage() {
 
       <div className="mb-4 relative max-w-sm">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-        <Input className="pl-9" placeholder="Search floors..." value={search} onChange={(e) => setSearch(e.target.value)} />
+        <Input className="pl-9" placeholder="Search floors..." value={pg.values.search} onChange={(e) => pg.setFilter('search', e.target.value)} />
       </div>
 
       {/* Grouped Card Layout */}
@@ -148,7 +145,7 @@ export default function FloorsPage() {
       ) : items.length === 0 ? (
         <div className="text-center py-12 text-slate-400">No floors yet. Create a building first.</div>
       ) : (
-        <div className="space-y-6">
+        <div className={`space-y-6 ${isFetching ? 'opacity-70' : ''}`}>
           {groupedFloors.map((group) => (
             <div key={group.name}>
               <div className="flex items-center gap-2 mb-3">
@@ -191,6 +188,7 @@ export default function FloorsPage() {
           ))}
         </div>
       )}
+      <Pagination pg={pg} pagination={pagination} loading={isFetching} />
 
       {/* Detail Dialog */}
       <Dialog open={detailOpen} onOpenChange={(v) => { setDetailOpen(v); if (!v) setSelectedId(null); }}>

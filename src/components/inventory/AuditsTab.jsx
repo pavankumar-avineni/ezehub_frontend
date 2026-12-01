@@ -8,6 +8,9 @@ import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { formatDate } from '@/lib/utils';
+import { usePagination } from '@/hooks/usePagination';
+import { usePagedQuery } from '@/hooks/usePagedQuery';
+import { sameId, toId } from '@/lib/ids';
 import {
   CodeChip, DetailField, ErrorText, Field, NativeSelect, Pagination, SectionTitle, TabBar, textareaClass,
   useBuildings, useRooms, useInvalidateInventory, formatDateTime, label, roomLabel,
@@ -20,19 +23,22 @@ function StartAuditDialog({ open, onOpenChange, defaultBuildingId, onStarted }) 
   const invalidate = useInvalidateInventory();
 
   useEffect(() => {
-    if (open) setForm({ buildingId: defaultBuildingId || '', roomId: '', title: '', notes: '' });
+    if (open) setForm({ buildingId: defaultBuildingId ? String(defaultBuildingId) : '', roomId: '', title: '', notes: '' });
   }, [open, defaultBuildingId]);
 
   const mutation = useMutation({
     mutationFn: (p) => api.post('/tenant/inventory/audits', p),
-    onSuccess: (res) => { invalidate(); onOpenChange(false); onStarted(res.data.data.id); },
+    onSuccess: (res) => { invalidate(); onOpenChange(false); onStarted(toId(res.data.data.id)); },
   });
 
   const submit = (e) => {
     e.preventDefault();
+    const bId = toId(form.buildingId);
+    if (bId === null) return;
+    const rId = toId(form.roomId);
     mutation.mutate({
-      buildingId: form.buildingId,
-      ...(form.roomId && { roomId: form.roomId }),
+      buildingId: bId,
+      ...(rId !== null && { roomId: rId }),
       ...(form.title.trim() && { title: form.title.trim() }),
       ...(form.notes.trim() && { notes: form.notes.trim() }),
     });
@@ -104,7 +110,7 @@ function AuditDetailDialog({ auditId, onClose }) {
   const { data: audit, isLoading, error } = useQuery({
     queryKey: ['inventory-audit', auditId, resultFilter],
     queryFn: async () => (await api.get(`/tenant/inventory/audits/${auditId}`, { params: resultFilter ? { result: resultFilter } : {} })).data.data,
-    enabled: !!auditId,
+    enabled: auditId !== null && auditId !== undefined,
   });
   const active = audit?.status === 'IN_PROGRESS';
   const { data: rooms } = useRooms(audit?.buildingId, !!audit && active);
@@ -133,11 +139,12 @@ function AuditDetailDialog({ auditId, onClose }) {
   const submitScan = (e) => {
     e.preventDefault();
     if (!code.trim()) return;
-    scan.mutate({ code: code.trim(), ...(foundRoomId && { foundRoomId }), ...(scanNotes.trim() && { notes: scanNotes.trim() }) });
+    const fr = toId(foundRoomId);
+    scan.mutate({ code: code.trim(), ...(fr !== null && { foundRoomId: fr }), ...(scanNotes.trim() && { notes: scanNotes.trim() }) });
   };
 
   const items = audit?.items || [];
-  const roomName = (id) => roomLabel((rooms || []).find((r) => r.id === id));
+  const roomName = (id) => roomLabel((rooms || []).find((r) => sameId(r.id, id)));
 
   return (
     <Dialog open={!!auditId} onOpenChange={(o) => !o && onClose()}>
@@ -260,29 +267,29 @@ function AuditDetailDialog({ auditId, onClose }) {
 }
 
 export default function AuditsTab({ buildingId }) {
-  const [status, setStatus] = useState('');
-  const [page, setPage] = useState(1);
+  const pg = usePagination({ filters: { status: '' }, limit: 20, prefix: 'aud_' });
   const [startOpen, setStartOpen] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
   const { data: buildings } = useBuildings();
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['inventory-audits', buildingId, status, page],
-    queryFn: async () => (await api.get('/tenant/inventory/audits', { params: { page, limit: 20, ...(status && { status }), ...(buildingId && { buildingId }) } })).data,
+  const { rows: audits, pagination, isLoading, isFetching } = usePagedQuery(pg, {
+    key: 'inventory-audits',
+    url: '/tenant/inventory/audits',
+    params: buildingId ? { buildingId } : {},
   });
-  const audits = data?.data || [];
-  const buildingName = (id) => (buildings || []).find((b) => b.id === id)?.name || '-';
+  const buildingName = (id) => (buildings || []).find((b) => sameId(b.id, id))?.name || '-';
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <NativeSelect className="w-48" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
+        <NativeSelect className="w-48" value={pg.values.status} onChange={(e) => pg.setFilter('status', e.target.value)}>
           <option value="">All statuses</option>
           {['IN_PROGRESS', 'COMPLETED', 'CANCELLED'].map((s) => <option key={s} value={s}>{label(s)}</option>)}
         </NativeSelect>
         <Button onClick={() => setStartOpen(true)}><Plus className="h-4 w-4" /> Start Audit</Button>
       </div>
       <div className="glass-card overflow-hidden">
+        <div className={isFetching && !isLoading ? 'opacity-70 transition-opacity' : 'transition-opacity'}>
         <Table>
           <TableHeader><TableRow><TableHead>Title</TableHead><TableHead>Building</TableHead><TableHead>Status</TableHead><TableHead>Started</TableHead><TableHead>Completed</TableHead></TableRow></TableHeader>
           <TableBody>
@@ -299,7 +306,8 @@ export default function AuditsTab({ buildingId }) {
               ))}
           </TableBody>
         </Table>
-        <Pagination pagination={data?.meta?.pagination} onPage={setPage} />
+        </div>
+        <Pagination pg={pg} pagination={pagination} loading={isFetching} />
       </div>
       <StartAuditDialog open={startOpen} onOpenChange={setStartOpen} defaultBuildingId={buildingId} onStarted={setSelectedId} />
       <AuditDetailDialog auditId={selectedId} onClose={() => setSelectedId(null)} />

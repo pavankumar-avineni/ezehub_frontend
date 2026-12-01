@@ -1,5 +1,7 @@
 import { useState, useRef } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { usePagination } from '@/hooks/usePagination';
+import { usePagedQuery } from '@/hooks/usePagedQuery';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Plus, Trash2, Upload, Megaphone, Pencil, MoreVertical, Phone, MapPin, Gift, Loader2, X,
 } from 'lucide-react';
@@ -39,8 +41,8 @@ export default function PromotionsPage() {
   const hasDocuments = useFeature(FEATURE.DOCUMENTS);
   const canDocs = usePermission('documents:manage');
 
-  const [categoryFilter, setCategoryFilter] = useState('');
-  const [page, setPage] = useState(1);
+  const pg = usePagination({ filters: { category: '' }, limit: 20 });
+  const categoryFilter = pg.values.category;
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editId, setEditId] = useState(null);
   const [form, setForm] = useState(EMPTY);
@@ -51,13 +53,7 @@ export default function PromotionsPage() {
   const fileRef = useRef(null);
   const queryClient = useQueryClient();
 
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['promotions', page, categoryFilter],
-    queryFn: async () =>
-      (await api.get('/tenant/promotions', {
-        params: { page, limit: 18, ...(categoryFilter && { category: categoryFilter }) },
-      })).data,
-  });
+  const { rows: items, pagination, isLoading, isFetching, error } = usePagedQuery(pg, { key: 'promotions', url: '/tenant/promotions' });
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['promotions'] });
 
@@ -165,7 +161,6 @@ export default function PromotionsPage() {
     else createMutation.mutate(payload);
   };
 
-  const items = data?.data || [];
   const activeMutation = editId ? updateMutation : createMutation;
 
   return (
@@ -182,7 +177,7 @@ export default function PromotionsPage() {
 
       <DataToolbar
         filters={
-          <NativeSelect value={categoryFilter} onChange={(e) => { setCategoryFilter(e.target.value); setPage(1); }} className="w-44">
+          <NativeSelect value={categoryFilter} onChange={(e) => pg.setFilter('category', e.target.value)} className="w-44">
             <option value="">All Categories</option>
             {CATEGORIES.map((c) => <option key={c} value={c}>{c.replace(/_/g, ' ')}</option>)}
           </NativeSelect>
@@ -202,7 +197,7 @@ export default function PromotionsPage() {
         />
       ) : (
         <div className="space-y-4">
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+          <div className={`grid gap-4 md:grid-cols-2 lg:grid-cols-3 ${isFetching ? 'opacity-70' : ''}`}>
             {items.map((p) => (
               <Card key={p.id} className="p-5 flex flex-col justify-between gap-4">
                 <div>
@@ -261,7 +256,7 @@ export default function PromotionsPage() {
               </Card>
             ))}
           </div>
-          <Pagination pagination={data?.pagination} onPage={setPage} />
+          <Pagination pg={pg} pagination={pagination} loading={isFetching} />
         </div>
       )}
 

@@ -1,50 +1,35 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
 import { Network, Plus, Search } from 'lucide-react';
-import api from '@/lib/api';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { ErrorText, NativeSelect, Pagination, formatDateTime } from '@/components/inventory/common';
+import { ErrorText, NativeSelect, formatDateTime } from '@/components/inventory/common';
 import { CodeChip } from '@/components/inventory/common';
 import { EMPLOYEE_STATUSES } from '@/components/team/common';
 import EmployeeFormDialog, { useRoles } from '@/components/team/EmployeeFormDialog';
 import { useCan } from '@/hooks/useFeature';
+import { usePagination } from '@/hooks/usePagination';
+import { usePagedQuery } from '@/hooks/usePagedQuery';
+import { Pagination } from '@/components/shared/Pagination';
 import { PERM } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 
 export default function EmployeesPage() {
   const navigate = useNavigate();
   const { can } = useCan();
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
-  const [deptInput, setDeptInput] = useState('');
-  const [filters, setFilters] = useState({ status: '', roleId: '', department: '', isActive: '' });
-  const [page, setPage] = useState(1);
   const [createOpen, setCreateOpen] = useState(false);
+  const pg = usePagination({ filters: { search: '', status: '', roleId: '', department: '', isActive: '' }, debounce: ['search', 'department'] });
+  const filters = pg.values;
   const { data: roles } = useRoles();
-
-  useEffect(() => {
-    const t = setTimeout(() => { setSearch(searchInput.trim()); setPage(1); }, 350);
-    return () => clearTimeout(t);
-  }, [searchInput]);
-
-  useEffect(() => {
-    const t = setTimeout(() => { setFilters((f) => ({ ...f, department: deptInput.trim() })); setPage(1); }, 350);
-    return () => clearTimeout(t);
-  }, [deptInput]);
-
-  const set = (k) => (e) => { setFilters((f) => ({ ...f, [k]: e.target.value })); setPage(1); };
-  const params = { page, limit: 20, sortBy: 'employeeCode', sortOrder: 'asc', ...(search && { search }), ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v !== '')) };
-
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['employees', params],
-    queryFn: async () => (await api.get('/platform/employees', { params })).data,
+  const set = (k) => (e) => pg.setFilter(k, e.target.value);
+  const { rows, pagination, isLoading, isFetching, error } = usePagedQuery(pg, {
+    key: 'employees',
+    url: '/platform/employees',
+    params: { sortBy: 'employeeCode', sortOrder: 'asc' },
   });
-  const rows = data?.data || [];
 
   return (
     <div>
@@ -62,7 +47,7 @@ export default function EmployeesPage() {
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <div className="relative min-w-[16rem] max-w-sm flex-1">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <Input className="pl-9" placeholder="Search name, email, code, department..." value={searchInput} onChange={(e) => setSearchInput(e.target.value)} />
+          <Input className="pl-9" placeholder="Search name, email, code, department..." value={filters.search} onChange={(e) => pg.setFilter('search', e.target.value)} />
         </div>
         <NativeSelect className="w-40" value={filters.status} onChange={set('status')} aria-label="Status">
           <option value="">All statuses</option>
@@ -72,7 +57,7 @@ export default function EmployeesPage() {
           <option value="">All roles</option>
           {(roles || []).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
         </NativeSelect>
-        <Input className="w-44" placeholder="Department" value={deptInput} onChange={(e) => setDeptInput(e.target.value)} />
+        <Input className="w-44" placeholder="Department" value={filters.department} onChange={(e) => pg.setFilter('department', e.target.value)} />
         <NativeSelect className="w-44" value={filters.isActive} onChange={set('isActive')} aria-label="Active">
           <option value="">Active + inactive</option>
           <option value="true">Active only</option>
@@ -81,7 +66,7 @@ export default function EmployeesPage() {
       </div>
       <ErrorText error={error} />
 
-      <div className="glass-card overflow-hidden">
+      <div className={cn('glass-card overflow-hidden', isFetching && !isLoading && 'opacity-70')}>
         <Table>
           <TableHeader>
             <TableRow>
@@ -110,7 +95,7 @@ export default function EmployeesPage() {
               ))}
           </TableBody>
         </Table>
-        <Pagination pagination={data?.meta?.pagination} onPage={setPage} />
+        <Pagination pg={pg} pagination={pagination} loading={isFetching} />
       </div>
 
       <EmployeeFormDialog open={createOpen} onOpenChange={setCreateOpen} onSaved={(emp) => emp?.id && navigate(`/employees/${emp.id}`)} />

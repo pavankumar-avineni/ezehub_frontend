@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, LogIn, LogOut, ShieldCheck, UserCheck, Loader2 } from 'lucide-react';
 import api from '@/lib/api';
 import { PageHeader } from '@/components/shared/PageHeader';
@@ -18,15 +18,16 @@ import { TableSkeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DetailField, SectionTitle } from '@/components/inventory/common';
+import { usePagination } from '@/hooks/usePagination';
+import { usePagedQuery } from '@/hooks/usePagedQuery';
+import { useAllPages } from '@/hooks/useAllPages';
+import { toId } from '@/lib/ids';
 import { formatDate } from '@/lib/utils';
 import { errorMessage } from '@/lib/errors';
 import { toast } from '@/hooks/useToast';
 
 export default function VisitorsPage() {
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [buildingFilter, setBuildingFilter] = useState('');
-  const [page, setPage] = useState(1);
+  const pg = usePagination({ filters: { search: '', status: '', buildingId: '' } });
 
   const [open, setOpen] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
@@ -39,29 +40,14 @@ export default function VisitorsPage() {
   const [form, setForm] = useState({ buildingId: '', name: '', phone: '', purpose: '', hostName: '', vehicleNumber: '' });
   const queryClient = useQueryClient();
 
-  const { data: buildings } = useQuery({
-    queryKey: ['buildings-list'],
-    queryFn: async () => (await api.get('/tenant/buildings', { params: { limit: 100 } })).data.data,
-  });
+  const { data: buildings = [] } = useAllPages('buildings-list', '/tenant/buildings');
 
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['visitors', search, statusFilter, buildingFilter, page],
-    queryFn: async () =>
-      (await api.get('/tenant/visitors', {
-        params: {
-          page,
-          limit: 20,
-          ...(search && { search }),
-          ...(statusFilter && { status: statusFilter }),
-          ...(buildingFilter && { buildingId: buildingFilter }),
-        },
-      })).data,
-  });
+  const { rows: visitors, pagination, isLoading, isFetching, error } = usePagedQuery(pg, { key: 'visitors', url: '/tenant/visitors' });
 
   const { data: detailData, isLoading: detailLoading } = useQuery({
     queryKey: ['visitor-detail', selectedId],
     queryFn: async () => (await api.get(`/tenant/visitors/${selectedId}`)).data.data,
-    enabled: !!selectedId,
+    enabled: toId(selectedId) !== null,
   });
 
   const invalidate = () => {
@@ -103,13 +89,12 @@ export default function VisitorsPage() {
     },
   });
 
-  const visitors = data?.data || [];
-
   const handleRegisterSubmit = (e) => {
     e.preventDefault();
-    if (!form.buildingId || !/^\d{10}$/.test(form.phone)) return;
+    const buildingId = toId(form.buildingId);
+    if (buildingId === null || !/^\d{10}$/.test(form.phone)) return;
     createMutation.mutate({
-      buildingId: form.buildingId,
+      buildingId,
       name: form.name.trim(),
       phone: form.phone.trim(),
       purpose: form.purpose.trim(),
@@ -141,21 +126,21 @@ export default function VisitorsPage() {
       />
 
       <DataToolbar
-        search={search}
-        onSearchChange={(v) => { setSearch(v); setPage(1); }}
+        search={pg.values.search}
+        onSearchChange={(v) => pg.setFilter('search', v)}
         searchPlaceholder="Search visitor name or phone..."
         filters={
           <>
-            <NativeSelect value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }} className="w-40">
+            <NativeSelect value={pg.values.status} onChange={(e) => pg.setFilter('status', e.target.value)} className="w-40">
               <option value="">All Statuses</option>
               <option value="OTP_SENT">OTP Sent</option>
               <option value="VERIFIED">Verified</option>
               <option value="CHECKED_IN">Checked In</option>
               <option value="CHECKED_OUT">Checked Out</option>
             </NativeSelect>
-            <NativeSelect value={buildingFilter} onChange={(e) => { setBuildingFilter(e.target.value); setPage(1); }} className="w-40">
+            <NativeSelect value={pg.values.buildingId} onChange={(e) => pg.setFilter('buildingId', e.target.value)} className="w-40">
               <option value="">All Buildings</option>
-              {(buildings || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              {buildings.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </NativeSelect>
           </>
         }
@@ -173,7 +158,7 @@ export default function VisitorsPage() {
           action={<Button onClick={() => setOpen(true)}><Plus className="h-4 w-4" /> Register Visitor</Button>}
         />
       ) : (
-        <Card className="overflow-hidden">
+        <Card className={`overflow-hidden ${isFetching ? 'opacity-70' : ''}`}>
           <Table>
             <TableHeader>
               <TableRow>
@@ -235,7 +220,7 @@ export default function VisitorsPage() {
               ))}
             </TableBody>
           </Table>
-          <Pagination pagination={data?.pagination} onPage={setPage} />
+          <Pagination pg={pg} pagination={pagination} loading={isFetching} />
         </Card>
       )}
 
@@ -248,7 +233,7 @@ export default function VisitorsPage() {
               <Label>Building *</Label>
               <NativeSelect value={form.buildingId} onChange={(e) => setForm({ ...form, buildingId: e.target.value })} required>
                 <option value="">Select building...</option>
-                {(buildings || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                {buildings.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
               </NativeSelect>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

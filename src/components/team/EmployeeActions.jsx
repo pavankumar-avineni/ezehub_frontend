@@ -10,6 +10,7 @@ import { ErrorText, Field, NativeSelect, textareaClass } from '@/components/inve
 import { EMPLOYEE_STATUSES, EmployeeSelect, TempPasswordDialog } from '@/components/team/common';
 import EmployeeFormDialog, { useRoles } from '@/components/team/EmployeeFormDialog';
 import { fieldErrors } from '@/lib/errors';
+import { sameId, toId } from '@/lib/ids';
 import { missingPermissions } from '@/lib/permissions';
 import { useAuthStore } from '@/stores/authStore';
 
@@ -45,7 +46,7 @@ function RoleDialog({ open, onOpenChange, employee }) {
   const me = useAuthStore((s) => s.user);
   const { data: roles } = useRoles(open);
   const [roleId, setRoleId] = useState('');
-  useEffect(() => { if (open) setRoleId(employee.role?.id || ''); }, [open, employee]);
+  useEffect(() => { if (open) setRoleId(employee.role?.id ?? ''); }, [open, employee]);
   const m = useEmployeeMutation(employee.id, (body) => api.put(`/platform/employees/${employee.id}/role`, body), () => onOpenChange(false));
   useEffect(() => { if (!open) m.reset(); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
@@ -56,7 +57,7 @@ function RoleDialog({ open, onOpenChange, employee }) {
           <DialogDescription>{employee.name} will be signed out and must sign in again with the new access.</DialogDescription>
         </DialogHeader>
         <Field label="Role">
-          <NativeSelect value={roleId} onChange={(e) => setRoleId(e.target.value)}>
+          <NativeSelect value={roleId === '' ? '' : String(roleId)} onChange={(e) => setRoleId(toId(e.target.value) ?? '')}>
             {(roles || []).map((r) => {
               const missing = missingPermissions(me?.permissions, r.permissions);
               return <option key={r.id} value={r.id} disabled={missing.length > 0} title={missing.length ? `Includes permissions you do not hold: ${missing.join(', ')}` : ''}>{r.name}{missing.length ? ' (includes permissions you do not hold)' : ''}</option>;
@@ -65,7 +66,7 @@ function RoleDialog({ open, onOpenChange, employee }) {
         </Field>
         <ErrorText error={m.error} />
         <DialogFooter>
-          <Button disabled={m.isPending || !roleId || roleId === employee.role?.id} onClick={() => m.mutate({ roleId })}>{m.isPending ? 'Saving...' : 'Change role'}</Button>
+          <Button disabled={m.isPending || toId(roleId) === null || sameId(roleId, employee.role?.id)} onClick={() => m.mutate({ roleId: toId(roleId) })}>{m.isPending ? 'Saving...' : 'Change role'}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -90,7 +91,7 @@ function StatusDialog({ open, onOpenChange, employee }) {
       status,
       ...(reason.trim() && { reason: reason.trim() }),
       ...(status === 'EXITED' && exitDate && { exitDate }),
-      ...(needsHandover && { reassignTenantsTo: handover }),
+      ...(needsHandover && toId(handover) !== null && { reassignTenantsTo: toId(handover) }),
     });
   };
 
@@ -119,7 +120,7 @@ function StatusDialog({ open, onOpenChange, employee }) {
           <Field label="Reason (optional)"><textarea className={textareaClass} rows={2} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
           <ErrorText error={m.error && !Object.keys(errs).length ? m.error : null} />
           <DialogFooter>
-            <Button type="submit" disabled={m.isPending || status === employee.employeeStatus || (needsHandover && !handover)}>{m.isPending ? 'Saving...' : 'Update status'}</Button>
+            <Button type="submit" disabled={m.isPending || status === employee.employeeStatus || (needsHandover && toId(handover) === null)}>{m.isPending ? 'Saving...' : 'Update status'}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -162,7 +163,7 @@ export default function EmployeeActions({ employee }) {
   const [menu, setMenu] = useState(false);
   const [dlg, setDlg] = useState(null);
   const [tempPassword, setTempPassword] = useState('');
-  const isSelf = employee.id === me?.id;
+  const isSelf = sameId(employee.id, me?.id);
   const exited = employee.employeeStatus === 'EXITED';
 
   const items = [

@@ -23,12 +23,14 @@ import { SpotlightCard } from '@/components/ui/react-bits';
 import { errorMessage } from '@/lib/errors';
 import { usePermission } from '@/hooks/useFeature';
 import { toast } from '@/hooks/useToast';
+import { useAllPages } from '@/hooks/useAllPages';
+import { toId, sameId } from '@/lib/ids';
 
 export default function PropertyPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const floorIdParam = searchParams.get('floor');
-  const level = floorIdParam ? 'rooms' : 'floors';
+  const floorId = toId(searchParams.get('floor'));
+  const level = floorId !== null ? 'rooms' : 'floors';
 
   const canCreateBuilding = usePermission('buildings:create');
   const canUpdateBuilding = usePermission('buildings:update');
@@ -49,10 +51,7 @@ export default function PropertyPage() {
     queryFn: async () => (await api.get('/tenant/building-types')).data.data,
   });
 
-  const { data: buildings, isLoading: bLoading, error: bError } = useQuery({
-    queryKey: ['buildings'],
-    queryFn: async () => (await api.get('/tenant/buildings', { params: { limit: 100 } })).data.data,
-  });
+  const { data: buildings, isLoading: bLoading, error: bError } = useAllPages('buildings', '/tenant/buildings');
 
   const uniqueBuildingTypes = useMemo(() => {
     const seen = new Map();
@@ -71,37 +70,35 @@ export default function PropertyPage() {
 
   const selectedBuilding = buildings?.[0] || null;
 
-  const { data: rawFloors, isLoading: fLoading } = useQuery({
-    queryKey: ['property-floors', selectedBuilding?.id],
-    queryFn: async () => {
-      const res = await api.get('/tenant/floors', { params: { buildingId: selectedBuilding.id, limit: 100 } });
-      return (res.data.data || []).filter((f) => (f.buildingId ?? f.building?.id) === selectedBuilding.id);
-    },
-    enabled: !!selectedBuilding,
-    staleTime: 0,
-  });
+  const { data: rawFloors, isLoading: fLoading } = useAllPages(
+    ['property-floors', selectedBuilding?.id],
+    '/tenant/floors',
+    { buildingId: selectedBuilding?.id },
+    { enabled: !!selectedBuilding, staleTime: 0 },
+  );
 
   // Sort floors ascending: 0, 1, 2, 3, 4...
   const floors = useMemo(() => {
-    return [...(rawFloors || [])].sort((a, b) => Number(a.number ?? 0) - Number(b.number ?? 0));
-  }, [rawFloors]);
+    return [...(rawFloors || []).filter((f) => sameId(f.buildingId ?? f.building?.id, selectedBuilding?.id))].sort((a, b) => Number(a.number ?? 0) - Number(b.number ?? 0));
+  }, [rawFloors, selectedBuilding?.id]);
 
   const selectedFloor = useMemo(
-    () => floors.find((f) => f.id === floorIdParam) || null,
-    [floors, floorIdParam]
+    () => floors.find((f) => sameId(f.id, floorId)) || null,
+    [floors, floorId]
   );
 
   const { data: bedMap, isLoading: rLoading } = useQuery({
-    queryKey: ['property-bedmap', selectedBuilding?.id, floorIdParam],
+    queryKey: ['property-bedmap', selectedBuilding?.id, floorId],
     queryFn: async () => (await api.get(`/tenant/bed-map/${selectedBuilding.id}`)).data.data,
-    enabled: !!selectedBuilding && !!floorIdParam,
+    enabled: !!selectedBuilding && floorId !== null,
   });
 
-  const { data: floorRoomsMeta } = useQuery({
-    queryKey: ['floor-rooms-meta', floorIdParam],
-    queryFn: async () => (await api.get('/tenant/rooms', { params: { floorId: floorIdParam, limit: 200 } })).data.data,
-    enabled: !!floorIdParam,
-  });
+  const { data: floorRoomsMeta } = useAllPages(
+    ['floor-rooms-meta', floorId],
+    '/tenant/rooms',
+    { floorId },
+    { enabled: floorId !== null },
+  );
 
   const roomCapacityMap = useMemo(() => {
     const map = {};
@@ -193,7 +190,7 @@ export default function PropertyPage() {
     setDialog({ type });
   };
 
-  const floorData = bedMap?.find((f) => f.id === floorIdParam);
+  const floorData = bedMap?.find((f) => sameId(f.id, floorId));
 
   const enrichedRooms = useMemo(() => {
     return [...(floorData?.rooms || [])]
@@ -221,24 +218,24 @@ export default function PropertyPage() {
     setFormError('');
     try {
       const floorRes = await api.post('/tenant/floors', {
-        buildingId: selectedBuilding.id,
+        buildingId: toId(selectedBuilding.id),
         name: form.floorName.trim(),
         number: parseInt(form.floorNumber, 10) || 0,
       });
-      const floorId = floorRes.data?.data?.id;
+      const newFloorId = toId(floorRes.data?.data?.id);
       const cap = Math.max(1, Math.min(20, parseInt(form.capacity, 10) || 1));
       const roomRes = await api.post('/tenant/rooms', {
-        floorId,
+        floorId: newFloorId,
         name: (form.roomName || `Room ${form.roomNumber}`).trim(),
         number: form.roomNumber.trim(),
         capacity: cap,
         rentAmount: 0,
       });
-      const roomId = roomRes.data?.data?.id;
-      if (roomId) {
+      const newRoomId = toId(roomRes.data?.data?.id);
+      if (newRoomId !== null) {
         for (let i = 0; i < cap; i++) {
           await api.post('/tenant/beds', {
-            roomId,
+            roomId: newRoomId,
             label: `${form.roomNumber.trim()}-${String.fromCharCode(65 + i)}`,
             rentAmount: 0,
           });
@@ -246,7 +243,7 @@ export default function PropertyPage() {
       }
       invalidateAll();
       closeDialog();
-      if (floorId) setSearchParams({ floor: floorId });
+      if (newFloorId !== null) setSearchParams({ floor: String(newFloorId) });
       toast.success(`Created ${form.floorName.trim()}, Room ${form.roomNumber.trim()} & ${cap} bed(s)`);
     } catch (err) {
       setFormError(errorMessage(err) || 'Failed to create structure');
@@ -265,7 +262,7 @@ export default function PropertyPage() {
     if (dialog.type === 'add-building') {
       if (!form.buildingTypeId) return setFormError('Please select a PG type');
       createBuilding.mutate({
-        buildingTypeId: form.buildingTypeId,
+        buildingTypeId: toId(form.buildingTypeId),
         name: (form.name || '').trim(),
         code: (form.code || '').trim(),
         address: (form.address || '').trim(),
@@ -273,7 +270,7 @@ export default function PropertyPage() {
       });
     } else if (dialog.type === 'edit-building') {
       updateBuilding.mutate({
-        id: form.id,
+        id: toId(form.id),
         name: (form.name || '').trim(),
         code: (form.code || '').trim(),
         address: (form.address || '').trim(),
@@ -281,19 +278,19 @@ export default function PropertyPage() {
       });
     } else if (dialog.type === 'add-floor') {
       createFloor.mutate({
-        buildingId: selectedBuilding.id,
+        buildingId: toId(selectedBuilding.id),
         name: (form.name || '').trim(),
         number: parseInt(form.number, 10) || 0,
       });
     } else if (dialog.type === 'edit-floor') {
       updateFloor.mutate({
-        id: form.id,
+        id: toId(form.id),
         name: (form.name || '').trim(),
         number: parseInt(form.number, 10) || 0,
       });
     } else if (dialog.type === 'add-room') {
       createRoom.mutate({
-        floorId: floorIdParam,
+        floorId,
         name: (form.name || '').trim(),
         number: (form.number || '').trim(),
         capacity: parseInt(form.capacity, 10) || 1,
@@ -301,25 +298,25 @@ export default function PropertyPage() {
       });
     } else if (dialog.type === 'edit-room') {
       updateRoom.mutate({
-        id: form.id,
+        id: toId(form.id),
         name: (form.name || '').trim(),
         number: (form.number || '').trim(),
         ...(form.capacity ? { capacity: parseInt(form.capacity, 10) } : {}),
       });
     } else if (dialog.type === 'add-bed') {
-      if (!form.roomId) return setFormError('Please select a room with available capacity');
-      const targetRoom = enrichedRooms.find((r) => r.id === form.roomId);
+      if (toId(form.roomId) === null) return setFormError('Please select a room with available capacity');
+      const targetRoom = enrichedRooms.find((r) => sameId(r.id, form.roomId));
       if (targetRoom?.isFull) {
         return setFormError(`Room ${targetRoom.number} has already reached its capacity (${targetRoom.capacity} bed${targetRoom.capacity > 1 ? 's' : ''}).`);
       }
       createBed.mutate({
-        roomId: form.roomId,
+        roomId: toId(form.roomId),
         label: (form.label || '').trim(),
         rentAmount: 0,
       });
     } else if (dialog.type === 'edit-bed') {
       updateBed.mutate({
-        id: form.id,
+        id: toId(form.id),
         label: (form.label || '').trim(),
         status: form.status,
       });
@@ -515,7 +512,7 @@ export default function PropertyPage() {
                   {floors.map((f) => (
                     <SpotlightCard
                       key={f.id}
-                      onClick={() => setSearchParams({ floor: f.id })}
+                      onClick={() => setSearchParams({ floor: String(f.id) })}
                       className="glass-card p-4 cursor-pointer hover:-translate-y-0.5 hover:border-amber-500/45 hover:shadow-surface transition-all"
                     >
                       <div className="flex items-start justify-between">
@@ -843,7 +840,7 @@ export default function PropertyPage() {
                         <option key={bt.id} value={bt.id}>{bt.name}</option>
                       ))}
                     </NativeSelect>
-                    {uniqueBuildingTypes.find((b) => b.id === form.buildingTypeId)?.name?.trim().toLowerCase() === 'other' && (
+                    {uniqueBuildingTypes.find((b) => sameId(b.id, form.buildingTypeId))?.name?.trim().toLowerCase() === 'other' && (
                       <div className="pt-2 space-y-1.5">
                         <Label>Custom Property Category *</Label>
                         <Input

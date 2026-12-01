@@ -15,6 +15,7 @@ import { FormAlert } from '@/components/shared/FormAlert';
 import { errorMessage } from '@/lib/errors';
 import { formatCurrency } from '@/lib/utils';
 import { toast } from '@/hooks/useToast';
+import { toId, sameId } from '@/lib/ids';
 
 const STEPS = [
   { id: 'welcome', label: 'Welcome', icon: Building2 },
@@ -125,7 +126,7 @@ export function OnboardingWizard({ open, onClose, onCompleted }) {
   }, [buildingTypes]);
 
   const selectedBuildingType = useMemo(
-    () => uniqueBuildingTypes.find((bt) => bt.id === pgForm.buildingTypeId),
+    () => uniqueBuildingTypes.find((bt) => sameId(bt.id, pgForm.buildingTypeId)),
     [uniqueBuildingTypes, pgForm.buildingTypeId]
   );
   const isOtherSelected = selectedBuildingType?.name?.trim().toLowerCase() === 'other';
@@ -163,7 +164,7 @@ export function OnboardingWizard({ open, onClose, onCompleted }) {
     setSaving(true);
     try {
       const payload = {
-        buildingTypeId: pgForm.buildingTypeId,
+        buildingTypeId: toId(pgForm.buildingTypeId),
         name: pgForm.name.trim(),
         code: (pgForm.code || makeCode(pgForm.name)).trim().toUpperCase(),
         address: pgForm.address.trim(),
@@ -279,7 +280,7 @@ export function OnboardingWizard({ open, onClose, onCompleted }) {
           nextFloors.push(fl);
         } else {
           const res = await api.post('/tenant/floors', {
-            buildingId: createdBuilding.id,
+            buildingId: toId(createdBuilding.id),
             name: fl.name,
             number: Number(fl.number) || 0,
           });
@@ -301,14 +302,14 @@ export function OnboardingWizard({ open, onClose, onCompleted }) {
   const handleAddRoomAndBeds = async (e) => {
     e.preventDefault();
     setStepError('');
-    if (!roomDraft.floorId) return setStepError('Select a floor first.');
+    if (toId(roomDraft.floorId) === null) return setStepError('Select a floor first.');
     if (!roomDraft.number.trim()) return setStepError('Enter room number (e.g. 101).');
 
     setSaving(true);
     try {
       const cap = Math.max(1, Math.min(10, parseInt(roomDraft.capacity, 10) || 1));
       const roomRes = await api.post('/tenant/rooms', {
-        floorId: roomDraft.floorId,
+        floorId: toId(roomDraft.floorId),
         name: (roomDraft.name || `Room ${roomDraft.number}`).trim(),
         number: roomDraft.number.trim(),
         capacity: cap,
@@ -362,7 +363,7 @@ export function OnboardingWizard({ open, onClose, onCompleted }) {
         capacity: cap,
       });
       setCreatedRooms((prev) =>
-        prev.map((r) => (r.id === room.id ? { ...r, name: editRoomDraft.name.trim(), number: editRoomDraft.number.trim(), capacity: cap } : r))
+        prev.map((r) => (sameId(r.id, room.id) ? { ...r, name: editRoomDraft.name.trim(), number: editRoomDraft.number.trim(), capacity: cap } : r))
       );
       setEditingRoomId(null);
       toast.success('Room updated');
@@ -513,7 +514,7 @@ export function OnboardingWizard({ open, onClose, onCompleted }) {
                 <Label>Property Category *</Label>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {uniqueBuildingTypes.map((bt) => {
-                    const selected = pgForm.buildingTypeId === bt.id;
+                    const selected = sameId(pgForm.buildingTypeId, bt.id);
                     return (
                       <button
                         key={bt.id}
@@ -756,7 +757,7 @@ export function OnboardingWizard({ open, onClose, onCompleted }) {
                     <Label className="text-xs">Floor</Label>
                     <NativeSelect
                       value={roomDraft.floorId}
-                      onChange={(e) => setRoomDraft((p) => ({ ...p, floorId: e.target.value }))}
+                      onChange={(e) => setRoomDraft((p) => ({ ...p, floorId: toId(e.target.value) ?? '' }))}
                     >
                       {floors.filter((f) => f.id).map((f) => (
                         <option key={f.id} value={f.id}>{f.name}</option>
@@ -801,7 +802,7 @@ export function OnboardingWizard({ open, onClose, onCompleted }) {
               {createdRooms.length > 0 && (
                 <div className="space-y-2 max-h-44 overflow-y-auto">
                   {createdRooms.map((r) => {
-                    const isEditing = editingRoomId === r.id;
+                    const isEditing = sameId(editingRoomId, r.id);
                     return (
                       <div key={r.id} className="rounded-lg border border-zinc-200/90 dark:border-white/[0.08] bg-white dark:bg-white/[0.03] px-3.5 py-2.5 text-xs">
                         {isEditing ? (

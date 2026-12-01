@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { ErrorText, Field, NativeSelect, SectionTitle, textareaClass, toDateInput } from '@/components/inventory/common';
 import { EMPLOYMENT_TYPES, EmployeeSelect, TempPasswordDialog } from '@/components/team/common';
 import { fieldErrors } from '@/lib/errors';
+import { toId } from '@/lib/ids';
 import { missingPermissions } from '@/lib/permissions';
 import { useAuthStore } from '@/stores/authStore';
 
@@ -41,12 +42,15 @@ function fromEmployee(e) {
 
 function buildPayload(form, isEdit) {
   const p = {};
-  const simple = ['firstName', 'lastName', 'phone', 'personalEmail', 'personalPhone', 'department', 'designation', 'reportsToId',
+  const simple = ['firstName', 'lastName', 'phone', 'personalEmail', 'personalPhone', 'department', 'designation',
     'joiningDate', 'employmentType', 'address', 'city', 'state', 'pincode', 'idProofType', 'idProofNumber', 'notes'];
   simple.forEach((k) => { if (String(form[k]).trim() !== '') p[k] = String(form[k]).trim(); });
+  const reportsToId = toId(form.reportsToId);
+  if (reportsToId !== null) p.reportsToId = reportsToId;
   if (!isEdit) {
     p.email = form.email.trim();
-    p.roleId = form.roleId;
+    const roleId = toId(form.roleId);
+    if (roleId !== null) p.roleId = roleId;
     if (form.password) p.password = form.password;
   }
   if (form.emergencyName.trim() || form.emergencyPhone.trim() || form.emergencyRelation.trim()) {
@@ -147,7 +151,7 @@ export default function EmployeeFormDialog({ open, onOpenChange, employee, onSav
                 <Field label="Department"><Input value={form.department} onChange={set('department')} />{err('department')}</Field>
                 <Field label="Designation"><Input value={form.designation} onChange={set('designation')} />{err('designation')}</Field>
                 <Field label="Reports to">
-                  <EmployeeSelect value={form.reportsToId} onChange={(v) => setForm({ ...form, reportsToId: v })} excludeIds={employee ? [employee.id] : []} emptyLabel="No manager" />
+                  <EmployeeSelect value={form.reportsToId} onChange={(v) => setForm({ ...form, reportsToId: toId(v) ?? '' })} excludeIds={employee ? [employee.id] : []} emptyLabel="No manager" />
                   {err('reportsToId')}
                 </Field>
                 <Field label="Employment type">

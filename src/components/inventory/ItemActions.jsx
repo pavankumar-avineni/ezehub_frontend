@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Download, Printer } from 'lucide-react';
 import api from '@/lib/api';
+import { toId } from '@/lib/ids';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -49,9 +50,9 @@ export function AssignDialog({ open, onOpenChange, item }) {
   return (
     <ActionDialog
       open={open} onOpenChange={onOpenChange} title="Assign to Resident" description={item?.name}
-      submitLabel="Assign" pendingLabel="Assigning..." canSubmit={!!residentId}
+      submitLabel="Assign" pendingLabel="Assigning..." canSubmit={toId(residentId) !== null}
       request={(p) => api.post(`/tenant/inventory/${item.id}/assign`, p)}
-      buildPayload={() => ({ residentId, ...(notes.trim() && { notes: notes.trim() }) })}
+      buildPayload={() => ({ residentId: toId(residentId), ...(notes.trim() && { notes: notes.trim() }) })}
     >
       <Field label="Resident">
         <NativeSelect value={residentId} onChange={(e) => setResidentId(e.target.value)} required>

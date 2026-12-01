@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { ErrorText, SectionTitle, formatDateTime } from '@/components/inventory/common';
 import AssignManagerDialog from '@/components/team/AssignManagerDialog';
 import { personLabel } from '@/components/team/common';
 import { useCan } from '@/hooks/useFeature';
+import { usePagination } from '@/hooks/usePagination';
+import { usePagedQuery } from '@/hooks/usePagedQuery';
+import { Pagination } from '@/components/shared/Pagination';
 import { PERM } from '@/lib/permissions';
 
 export function PersonLink({ person, empty = 'Unassigned' }) {
@@ -22,9 +23,10 @@ export function PersonLink({ person, empty = 'Unassigned' }) {
 export default function OwnerCard({ tenant }) {
   const { can } = useCan();
   const [open, setOpen] = useState(false);
-  const { data: history, isLoading, error } = useQuery({
-    queryKey: ['assignment-history', tenant.id],
-    queryFn: async () => (await api.get(`/platform/tenants/${tenant.id}/assignment-history`)).data.data,
+  const pg = usePagination({ urlSync: false, limit: 10 });
+  const { rows: history, pagination, isLoading, isFetching, error } = usePagedQuery(pg, {
+    key: ['assignment-history', tenant.id],
+    url: `/platform/tenants/${tenant.id}/assignment-history`,
   });
 
   return (
@@ -49,7 +51,7 @@ export default function OwnerCard({ tenant }) {
         <SectionTitle>Assignment history</SectionTitle>
         <ErrorText error={error} />
         {isLoading ? <p className="text-sm text-slate-400">Loading...</p>
-          : !history?.length ? <p className="text-sm text-slate-400">No assignment changes yet</p>
+          : history.length === 0 ? <p className="text-sm text-slate-400">No assignment changes yet</p>
           : (
             <ol className="relative ml-2 space-y-3 border-l border-blue-200/60 dark:border-blue-800/40">
               {history.map((h) => (
@@ -65,6 +67,7 @@ export default function OwnerCard({ tenant }) {
               ))}
             </ol>
           )}
+        <Pagination pg={pg} pagination={pagination} loading={isFetching} />
       </div>
 
       <AssignManagerDialog open={open} onOpenChange={setOpen} tenantIds={[tenant.id]} currentManagerId={tenant.accountManager?.id} tenantName={tenant.name} />

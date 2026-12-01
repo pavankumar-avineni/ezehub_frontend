@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import api from '@/lib/api';
+import { toId } from '@/lib/ids';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -17,7 +18,7 @@ export default function TransferDialog({ open, onOpenChange, itemIds = [], curre
   const single = itemIds.length === 1;
 
   useEffect(() => {
-    if (open) { setBuildingId(currentBuildingId || ''); setRoomId(''); setReason(''); }
+    if (open) { setBuildingId(currentBuildingId ? String(currentBuildingId) : ''); setRoomId(''); setReason(''); }
   }, [open, currentBuildingId]);
 
   const mutation = useMutation({
@@ -28,9 +29,11 @@ export default function TransferDialog({ open, onOpenChange, itemIds = [], curre
 
   const submit = (e) => {
     e.preventDefault();
+    const toBuildingId = toId(buildingId);
+    if (toBuildingId === null) return;
     mutation.mutate({
-      toBuildingId: buildingId || undefined,
-      toRoomId: roomId || null,
+      toBuildingId,
+      toRoomId: toId(roomId),
       ...(reason.trim() && { reason: reason.trim() }),
     });
   };

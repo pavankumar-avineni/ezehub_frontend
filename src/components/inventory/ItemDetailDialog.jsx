@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { usePagination } from '@/hooks/usePagination';
+import { usePagedQuery } from '@/hooks/usePagedQuery';
 import {
   ArrowRightLeft, FileText, Pencil, QrCode, RotateCcw, Trash2, Upload, UserMinus, UserPlus, Wrench, Archive, Activity, X,
 } from 'lucide-react';
@@ -44,12 +46,11 @@ function ServiceLogCard({ log, onComplete, onCancel }) {
 }
 
 function HistoryTab({ itemId }) {
-  const [page, setPage] = useState(1);
-  const { data, isLoading } = useQuery({
-    queryKey: ['inventory-history', itemId, page],
-    queryFn: async () => (await api.get(`/tenant/inventory/${itemId}/history`, { params: { page, limit: 10 } })).data,
+  const pg = usePagination({ limit: 10, urlSync: false });
+  const { rows, pagination, isLoading, isFetching } = usePagedQuery(pg, {
+    key: ['inventory-history', itemId],
+    url: `/tenant/inventory/${itemId}/history`,
   });
-  const rows = data?.data || [];
 
   const where = (r) => {
     const from = [r.fromBuilding?.name, roomLabel(r.fromRoom)].filter(Boolean).join(' / ');
@@ -81,7 +82,7 @@ function HistoryTab({ itemId }) {
           </div>
         ))}
       </div>
-      <Pagination pagination={data?.meta?.pagination} onPage={setPage} />
+      <Pagination pg={pg} pagination={pagination} loading={isFetching} />
     </div>
   );
 }
@@ -173,7 +174,7 @@ export default function ItemDetailDialog({ itemId, onClose }) {
   const { data: item, isLoading, error } = useQuery({
     queryKey: ['inventory-detail', itemId],
     queryFn: async () => (await api.get(`/tenant/inventory/${itemId}`)).data.data,
-    enabled: !!itemId,
+    enabled: itemId !== null && itemId !== undefined,
   });
 
   const open = (name, log) => setDlg({ name, log });

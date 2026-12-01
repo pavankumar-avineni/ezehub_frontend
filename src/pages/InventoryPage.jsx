@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { AlertTriangle, ArrowRightLeft, Boxes, Download, Layers, Plus, QrCode, RotateCcw, Search, Wallet, Wrench } from 'lucide-react';
 import api from '@/lib/api';
 import { PageHeader } from '@/components/shared/PageHeader';
@@ -9,6 +9,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { formatCurrency, formatDate } from '@/lib/utils';
+import { usePagination } from '@/hooks/usePagination';
+import { usePagedQuery } from '@/hooks/usePagedQuery';
+import { toId } from '@/lib/ids';
 import {
   CodeChip, ErrorText, NativeSelect, Pagination, TabBar, downloadBlob, personName, roomLabel,
   useBuildings, useInventoryCategories, label,
@@ -22,7 +25,7 @@ import AlertsTab from '@/components/inventory/AlertsTab';
 import ServiceLogsTab from '@/components/inventory/ServiceLogsTab';
 import AuditsTab from '@/components/inventory/AuditsTab';
 
-const INITIAL_FILTERS = { category: '', status: '', condition: '', attention: '', sort: 'createdAt:desc' };
+const INITIAL_FILTERS = { search: '', buildingId: '', category: '', status: '', condition: '', attention: '', sort: 'createdAt:desc' };
 
 const ATTENTION_PARAMS = {
   warrantyExpiring: { warrantyExpiringInDays: 30 },
@@ -31,17 +34,20 @@ const ATTENTION_PARAMS = {
   unassigned: { unassigned: true },
 };
 
-function buildParams(filters, search, buildingId) {
+// Translate UI filter values into API params (page/limit kept when present).
+function mapInventoryParams(p) {
   const params = {};
-  if (search) params.search = search;
-  if (buildingId) params.buildingId = buildingId;
-  if (filters.category) params.category = filters.category;
-  if (filters.condition) params.condition = filters.condition;
-  if (filters.status === '__ALL') params.includeDisposed = true;
-  else if (filters.status === '__DELETED') params.onlyDeleted = true;
-  else if (filters.status) params.status = filters.status;
-  Object.assign(params, ATTENTION_PARAMS[filters.attention] || {});
-  const [sortBy, sortOrder] = filters.sort.split(':');
+  if (p.page) params.page = p.page;
+  if (p.limit) params.limit = p.limit;
+  if (p.search) params.search = p.search;
+  if (p.buildingId) params.buildingId = p.buildingId;
+  if (p.category) params.category = p.category;
+  if (p.condition) params.condition = p.condition;
+  if (p.status === '__ALL') params.includeDisposed = true;
+  else if (p.status === '__DELETED') params.onlyDeleted = true;
+  else if (p.status) params.status = p.status;
+  Object.assign(params, ATTENTION_PARAMS[p.attention] || {});
+  const [sortBy, sortOrder] = (p.sort || 'createdAt:desc').split(':');
   params.sortBy = sortBy;
   params.sortOrder = sortOrder;
   return params;
@@ -49,11 +55,9 @@ function buildParams(filters, search, buildingId) {
 
 export default function InventoryPage() {
   const [tab, setTab] = useState('items');
-  const [buildingId, setBuildingId] = useState('');
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
-  const [filters, setFilters] = useState(INITIAL_FILTERS);
-  const [page, setPage] = useState(1);
+  const pg = usePagination({ filters: INITIAL_FILTERS, limit: 20 });
+  const filters = pg.filters;
+  const buildingId = filters.buildingId;
   const [selected, setSelected] = useState(() => new Set());
   const [createOpen, setCreateOpen] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -65,24 +69,17 @@ export default function InventoryPage() {
   const { data: buildings } = useBuildings();
   const { data: categories } = useInventoryCategories();
 
-  useEffect(() => {
-    const t = setTimeout(() => setSearch(searchInput.trim()), 350);
-    return () => clearTimeout(t);
-  }, [searchInput]);
-
-  const params = useMemo(() => buildParams(filters, search, buildingId), [filters, search, buildingId]);
   const deletedView = filters.status === '__DELETED';
+  const filterKey = JSON.stringify(filters);
 
-  useEffect(() => { setPage(1); setSelected(new Set()); }, [params]);
+  useEffect(() => { setSelected(new Set()); }, [filterKey]);
 
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['inventory', params, page],
-    queryFn: async () => (await api.get('/tenant/inventory', { params: { ...params, page, limit: 20 } })).data,
-    placeholderData: keepPreviousData,
+  const { rows: items, pagination, isLoading, isFetching, error } = usePagedQuery(pg, {
+    key: 'inventory',
+    url: '/tenant/inventory',
+    mapParams: mapInventoryParams,
     enabled: tab === 'items',
   });
-  const items = data?.data || [];
-  const pagination = data?.meta?.pagination;
 
   const { data: summary } = useQuery({
     queryKey: ['inventory-summary', buildingId],
@@ -93,7 +90,7 @@ export default function InventoryPage() {
 
   const exportMutation = useMutation({
     mutationFn: async () => {
-      const { page: _p, limit: _l, ...rest } = params;
+      const { page: _p, limit: _l, ...rest } = mapInventoryParams(pg.apiParams);
       const res = await api.get('/tenant/inventory/export', { params: rest, responseType: 'blob' });
       downloadBlob(res.data, `inventory-${new Date().toISOString().slice(0, 10)}.csv`);
     },
@@ -101,12 +98,12 @@ export default function InventoryPage() {
 
   const findByCode = useMutation({
     mutationFn: async (code) => (await api.get(`/tenant/inventory/by-code/${encodeURIComponent(code)}`)).data.data,
-    onSuccess: (item) => { setDetailId(item.id); setCodeInput(''); },
+    onSuccess: (item) => { setDetailId(toId(item.id)); setCodeInput(''); },
   });
 
-  const setFilter = (k) => (e) => setFilters({ ...filters, [k]: e.target.value });
-  const applyAttention = (attention) => { setTab('items'); setFilters({ ...INITIAL_FILTERS, attention }); setSearchInput(''); };
-  const applyStatus = (status) => { setTab('items'); setFilters({ ...INITIAL_FILTERS, status }); setSearchInput(''); };
+  const setFilter = (k) => (e) => pg.setFilter(k, e.target.value);
+  const applyAttention = (attention) => { setTab('items'); pg.setFilters({ ...INITIAL_FILTERS, buildingId: filters.buildingId, attention }); };
+  const applyStatus = (status) => { setTab('items'); pg.setFilters({ ...INITIAL_FILTERS, buildingId: filters.buildingId, status }); };
 
   const allSelected = items.length > 0 && items.every((i) => selected.has(i.id));
   const toggleAll = () => setSelected(allSelected ? new Set() : new Set(items.map((i) => i.id)));
@@ -119,7 +116,7 @@ export default function InventoryPage() {
   const movable = (i) => !['DISPOSED', 'LOST'].includes(i.status);
   const selectedMovable = items.filter((i) => selected.has(i.id) && movable(i));
 
-  const openItem = (id) => id && setDetailId(id);
+  const openItem = (id) => { const n = toId(id); if (n) setDetailId(n); };
   const val = summary?.valuation || {};
 
   return (
@@ -175,7 +172,7 @@ export default function InventoryPage() {
             </div>
             <Button type="submit" variant="outline" disabled={findByCode.isPending || !codeInput.trim()}>Find</Button>
           </form>
-          <NativeSelect className="w-48" value={buildingId} onChange={(e) => setBuildingId(e.target.value)} aria-label="Building">
+          <NativeSelect className="w-48" value={buildingId} onChange={(e) => pg.setFilter('buildingId', e.target.value)} aria-label="Building">
             <option value="">All buildings</option>
             {(buildings || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </NativeSelect>
@@ -189,7 +186,7 @@ export default function InventoryPage() {
           <div className="flex flex-wrap items-center gap-2 mb-4">
             <div className="relative flex-1 min-w-[14rem] max-w-sm">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-              <Input className="pl-9" placeholder="Search name, code, brand, serial..." value={searchInput} onChange={(e) => setSearchInput(e.target.value)} />
+              <Input className="pl-9" placeholder="Search name, code, brand, serial..." value={pg.values.search} onChange={(e) => pg.setFilter('search', e.target.value)} />
             </div>
             <NativeSelect className="w-40" value={filters.category} onChange={setFilter('category')} aria-label="Category">
               <option value="">All categories</option>
@@ -234,6 +231,7 @@ export default function InventoryPage() {
 
           <ErrorText error={error} />
           <div className="glass-card overflow-hidden">
+            <div className={isFetching && !isLoading ? 'opacity-70 transition-opacity' : 'transition-opacity'}>
             <Table>
               <TableHeader>
                 <TableRow>
@@ -292,7 +290,8 @@ export default function InventoryPage() {
                   ))}
               </TableBody>
             </Table>
-            <Pagination pagination={pagination} onPage={setPage} />
+            </div>
+            <Pagination pg={pg} pagination={pagination} loading={isFetching} />
           </div>
         </>
       )}
@@ -301,7 +300,7 @@ export default function InventoryPage() {
       {tab === 'service' && <ServiceLogsTab buildingId={buildingId} onOpenItem={openItem} />}
       {tab === 'audits' && <AuditsTab buildingId={buildingId} />}
 
-      <ItemFormDialog open={createOpen} onOpenChange={setCreateOpen} onSaved={(item) => item?.id && setDetailId(item.id)} />
+      <ItemFormDialog open={createOpen} onOpenChange={setCreateOpen} onSaved={(item) => { const n = toId(item?.id); if (n) setDetailId(n); }} />
       <BulkCreateDialog open={bulkOpen} onOpenChange={setBulkOpen} />
       <TransferDialog
         open={transferOpen} onOpenChange={setTransferOpen}
